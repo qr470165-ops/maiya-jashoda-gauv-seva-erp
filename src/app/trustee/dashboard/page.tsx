@@ -65,6 +65,7 @@ export default function TrusteeDashboardPage() {
 
   const [expensesList, setExpensesList] = useState<any[]>([]);
   const [showExpenseModal, setShowExpenseModal] = useState(false);
+  const [editingExpenseId, setEditingExpenseId] = useState<string | null>(null);
   const [expenseTitle, setExpenseTitle] = useState('');
   const [expenseCategory, setExpenseCategory] = useState('Fodder & Feed');
   const [expenseAmount, setExpenseAmount] = useState('');
@@ -72,6 +73,7 @@ export default function TrusteeDashboardPage() {
   const [expenseTxnRef, setExpenseTxnRef] = useState('');
   const [expensePaidTo, setExpensePaidTo] = useState('');
   const [expenseBillNo, setExpenseBillNo] = useState('');
+  const [expenseDate, setExpenseDate] = useState('');
 
   const [staffList, setStaffList] = useState<any[]>([]);
   const [showStaffModal, setShowStaffModal] = useState(false);
@@ -377,22 +379,35 @@ export default function TrusteeDashboardPage() {
     if (!expenseTitle || isNaN(amt) || amt <= 0) return;
     setSubmitting(true);
 
-    const { error } = await supabase.from('expenses').insert([{
+    const payload: any = {
       title: expenseTitle.trim(),
       category: expenseCategory,
       amount: amt,
       payment_mode: expensePaymentMode,
       transaction_ref: expensePaymentMode !== 'Cash' ? expenseTxnRef.trim() : null,
       paid_to: expensePaidTo.trim(),
-      bill_number: expenseBillNo.trim() || null
-    }]);
+      bill_number: expenseBillNo.trim() || null,
+      expense_date: expenseDate || new Date().toISOString().split('T')[0]
+    };
+
+    let error = null;
+    if (editingExpenseId) {
+      const res = await supabase.from('expenses').update(payload).eq('id', editingExpenseId);
+      error = res.error;
+    } else {
+      const res = await supabase.from('expenses').insert([payload]);
+      error = res.error;
+    }
 
     if (error) {
       alert('Error saving expense: ' + error.message);
     } else {
       setShowExpenseModal(false);
+      setEditingExpenseId(null);
       setExpenseTitle('');
       setExpenseAmount('');
+      setExpenseCategory('Fodder & Feed');
+      setExpenseDate('');
       setExpenseTxnRef('');
       setExpensePaidTo('');
       setExpenseBillNo('');
@@ -400,6 +415,12 @@ export default function TrusteeDashboardPage() {
       await loadTrusteeData();
     }
     setSubmitting(false);
+  }
+
+  async function handleDeleteExpense(id: string) {
+    if (!window.confirm('Kya aap is expense record ko delete karna chahte hain?')) return;
+    await supabase.from('expenses').delete().eq('id', id);
+    await loadTrusteeData();
   }
 
   async function handleSaveStaff(e: React.FormEvent) {
@@ -825,23 +846,47 @@ export default function TrusteeDashboardPage() {
         {activeTab === 'expenses' && (
           <div style={{ backgroundColor: '#ffffff', borderRadius: '16px', padding: '1.25rem', border: '1px solid #e7e5e4', overflowX: 'auto' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem', flexWrap: 'wrap', gap: '0.75rem' }}>
-              <h2 style={{ fontSize: '1.15rem', fontWeight: 700, margin: 0 }}>Expenses</h2>
-              <button type="button" onClick={() => setShowExpenseModal(true)} style={{ backgroundColor: '#c2410c', color: '#ffffff', fontWeight: 600, fontSize: '0.85rem', padding: '0.5rem 1rem', borderRadius: '8px', border: 'none', cursor: 'pointer' }}>+ Record</button>
+              <div>
+                <h2 style={{ fontSize: '1.15rem', fontWeight: 700, margin: 0 }}>Trust Monthly Expenses</h2>
+                <p style={{ margin: '0.15rem 0 0', fontSize: '0.85rem', color: netTrustBalance >= 0 ? '#15803d' : '#b91c1c', fontWeight: 700 }}>Net Balance: ₹{netTrustBalance.toLocaleString('en-IN')}</p>
+              </div>
+              <button type="button" onClick={() => { setEditingExpenseId(null); setExpenseTitle(''); setExpenseAmount(''); setExpenseCategory('Fodder & Feed'); setExpenseDate(''); setExpensePaymentMode('Cash'); setExpenseTxnRef(''); setShowExpenseModal(true); }} style={{ backgroundColor: '#c2410c', color: '#ffffff', fontWeight: 600, fontSize: '0.85rem', padding: '0.5rem 1rem', borderRadius: '8px', border: 'none', cursor: 'pointer' }}>
+                + Record Expense
+              </button>
             </div>
             <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: '0.85rem' }}>
               <thead>
                 <tr style={{ borderBottom: '2px solid #e7e5e4', color: '#78716c' }}>
+                  <th style={{ padding: '0.6rem' }}>Date</th>
+                  <th style={{ padding: '0.6rem' }}>Bill #</th>
                   <th style={{ padding: '0.6rem' }}>Title</th>
                   <th style={{ padding: '0.6rem' }}>Category</th>
                   <th style={{ padding: '0.6rem' }}>Amount</th>
+                  <th style={{ padding: '0.6rem' }}>Mode</th>
+                  <th style={{ padding: '0.6rem', textAlign: 'right' }}>Actions</th>
                 </tr>
               </thead>
               <tbody>
                 {expensesList.map(exp => (
                   <tr key={exp.id} style={{ borderBottom: '1px solid #f5f5f4' }}>
+                    <td style={{ padding: '0.6rem', color: '#78716c' }}>{exp.expense_date || exp.created_at?.split('T')[0] || '—'}</td>
+                    <td style={{ padding: '0.6rem', fontWeight: 700 }}>{exp.bill_number || 'N/A'}</td>
                     <td style={{ padding: '0.6rem', fontWeight: 600 }}>{exp.title}</td>
                     <td style={{ padding: '0.6rem' }}>{exp.category}</td>
                     <td style={{ padding: '0.6rem', fontWeight: 700, color: '#b91c1c' }}>₹{Number(exp.amount).toLocaleString('en-IN')}</td>
+                    <td style={{ padding: '0.6rem' }}>{exp.payment_mode}</td>
+                    <td style={{ padding: '0.6rem', textAlign: 'right', whiteSpace: 'nowrap' }}>
+                      <button onClick={() => {
+                        setEditingExpenseId(exp.id);
+                        setExpenseTitle(exp.title);
+                        setExpenseCategory(exp.category || 'Fodder & Feed');
+                        setExpenseAmount(exp.amount);
+                        setExpensePaymentMode(exp.payment_mode || 'Cash');
+                        setExpenseDate(exp.expense_date || '');
+                        setShowExpenseModal(true);
+                      }} style={{ marginRight: '0.3rem', padding: '0.2rem 0.4rem', fontSize: '0.75rem', border: '1px solid #d6d3d1', borderRadius: '4px', background: '#fff', cursor: 'pointer' }}>Edit</button>
+                      <button onClick={() => handleDeleteExpense(exp.id)} style={{ padding: '0.2rem 0.4rem', fontSize: '0.75rem', border: '1px solid #fecaca', borderRadius: '4px', background: '#fef2f2', color: '#b91c1c', cursor: 'pointer' }}>Delete</button>
+                    </td>
                   </tr>
                 ))}
               </tbody>
@@ -1083,20 +1128,36 @@ export default function TrusteeDashboardPage() {
 
       {showExpenseModal && (
         <div style={{ position: 'fixed', inset: 0, backgroundColor: 'rgba(0,0,0,0.5)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '1rem', zIndex: 110 }}>
-          <div style={{ backgroundColor: '#ffffff', borderRadius: '16px', maxWidth: '460px', width: '100%', padding: '1.5rem' }}>
-            <h3 style={{ fontSize: '1.2rem', fontWeight: 700, margin: '0 0 1rem 0' }}>Record Expense</h3>
+          <div style={{ backgroundColor: '#ffffff', borderRadius: '16px', maxWidth: '460px', width: '100%', padding: '1.5rem', maxHeight: '90vh', overflowY: 'auto' }}>
+            <h3 style={{ fontSize: '1.2rem', fontWeight: 700, margin: '0 0 1rem 0' }}>{editingExpenseId ? 'Edit Expense' : 'Record Expense'}</h3>
             <form onSubmit={handleSaveExpense} style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
-              <input required value={expenseTitle} onChange={e => setExpenseTitle(e.target.value)} placeholder="Expense Title *" style={{ padding: '0.55rem', borderRadius: '6px', border: '1px solid #d6d3d1' }} />
+              <div>
+                <label style={{ fontSize: '0.75rem', fontWeight: 700, color: '#57534e' }}>Date *</label>
+                <input type="date" required value={expenseDate} onChange={e => setExpenseDate(e.target.value)} style={{ width: '100%', padding: '0.55rem', borderRadius: '6px', border: '1px solid #d6d3d1', boxSizing: 'border-box' }} />
+              </div>
+              <div>
+                <label style={{ fontSize: '0.75rem', fontWeight: 700, color: '#57534e' }}>Category *</label>
+                <select value={expenseCategory} onChange={e => setExpenseCategory(e.target.value)} style={{ width: '100%', padding: '0.55rem', borderRadius: '6px', border: '1px solid #d6d3d1', boxSizing: 'border-box' }}>
+                  <option value="Fodder & Feed">Fodder & Feed (Chara)</option>
+                  <option value="Medical & Treatment">Medical & Treatment (Chikitsa)</option>
+                  <option value="Staff Salary">Staff Salary</option>
+                  <option value="Maintenance & Repairs">Maintenance & Repairs</option>
+                  <option value="Electricity & Utility">Electricity & Utility</option>
+                  <option value="Puja & Miscellaneous">Puja & Miscellaneous</option>
+                </select>
+              </div>
+              <input required value={expenseTitle} onChange={e => setExpenseTitle(e.target.value)} placeholder="Expense Title / Description *" style={{ padding: '0.55rem', borderRadius: '6px', border: '1px solid #d6d3d1' }} />
               <input type="number" required value={expenseAmount} onChange={e => setExpenseAmount(e.target.value)} placeholder="Amount (₹) *" style={{ padding: '0.55rem', borderRadius: '6px', border: '1px solid #d6d3d1' }} />
               <select value={expensePaymentMode} onChange={e => setExpensePaymentMode(e.target.value)} style={{ padding: '0.55rem', borderRadius: '6px', border: '1px solid #d6d3d1' }}>
                 <option value="Cash">Cash</option>
                 <option value="UPI">UPI</option>
                 <option value="Card">Card</option>
+                <option value="Cheque">Cheque</option>
               </select>
               {expensePaymentMode !== 'Cash' && (
-                <input required value={expenseTxnRef} onChange={e => setExpenseTxnRef(e.target.value)} placeholder="Transaction Reference *" style={{ padding: '0.55rem', borderRadius: '6px', border: '1px solid #d6d3d1' }} />
+                <input required value={expenseTxnRef} onChange={e => setExpenseTxnRef(e.target.value)} placeholder="Transaction Reference Number *" style={{ padding: '0.55rem', borderRadius: '6px', border: '1px solid #d6d3d1' }} />
               )}
-              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.5rem' }}>
+              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.5rem', marginTop: '0.5rem' }}>
                 <button type="button" onClick={() => setShowExpenseModal(false)} style={{ padding: '0.5rem 1rem', borderRadius: '6px', border: '1px solid #d6d3d1', backgroundColor: '#fff' }}>Cancel</button>
                 <button type="submit" style={{ padding: '0.5rem 1.2rem', borderRadius: '6px', border: 'none', backgroundColor: '#c2410c', color: '#fff', fontWeight: 600 }}>Save</button>
               </div>
