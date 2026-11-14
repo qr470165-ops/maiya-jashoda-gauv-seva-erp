@@ -59,12 +59,14 @@ export default function AdminDashboardPage() {
 
   const [donationsList, setDonationsList] = useState<any[]>([]);
   const [showDonationModal, setShowDonationModal] = useState(false);
+  const [editingDonationId, setEditingDonationId] = useState<string | null>(null);
   const [receiptToPrint, setReceiptToPrint] = useState<any | null>(null);
   const [donorName, setDonorName] = useState('');
   const [donationAmount, setDonationAmount] = useState('');
   const [paymentMode, setPaymentMode] = useState('Cash');
   const [donationTxnRef, setDonationTxnRef] = useState('');
   const [donorPan, setDonorPan] = useState('');
+  const [donationDate, setDonationDate] = useState('');
   const [donationPurpose, setDonationPurpose] = useState('General Gau Seva (12A & 80G Eligible)');
 
   const [expensesList, setExpensesList] = useState<any[]>([]);
@@ -175,10 +177,10 @@ export default function AdminDashboardPage() {
     const { data: invLogs } = await supabase.from('inventory_logs').select('*, inventory(item_name, unit)').order('logged_at', { ascending: false }).limit(25);
     setInventoryLogs(invLogs || []);
 
-    const { data: dons } = await supabase.from('donations').select('*').order('created_at', { ascending: false });
+    const { data: dons } = await supabase.from('donations').select('*').order('id', { ascending: false });
     setDonationsList(dons || []);
 
-    const { data: exps } = await supabase.from('expenses').select('*').order('created_at', { ascending: false });
+    const { data: exps } = await supabase.from('expenses').select('*').order('id', { ascending: false });
     setExpensesList(exps || []);
 
     const { data: stf } = await supabase.from('sevadars').select('*').order('created_at', { ascending: false });
@@ -378,35 +380,53 @@ export default function AdminDashboardPage() {
     if (!donorName || isNaN(amt) || amt <= 0) return;
     setSubmitting(true);
 
-    const receipt = `MJGST-2026-${Math.floor(1000 + Math.random() * 9000)}`;
+    const receipt = editingDonationId ? receiptToPrint?.receipt_number : `MJGST-2026-${Math.floor(1000 + Math.random() * 9000)}`;
 
-    const { error } = await supabase.from('donations').insert([{
+    const payload: any = {
       donor_name: donorName.trim(),
       amount: amt,
       payment_mode: paymentMode,
       transaction_ref: paymentMode !== 'Cash' ? donationTxnRef.trim() : null,
       receipt_number: receipt,
       purpose: `General Gau Seva | PAN: ${donorPan ? donorPan.toUpperCase() : 'N/A'} (12A & 80G Certified)`,
-    }]);
+      donation_date: donationDate || new Date().toISOString().split('T')[0]
+    };
+
+    let error = null;
+    if (editingDonationId) {
+      const res = await supabase.from('donations').update(payload).eq('id', editingDonationId);
+      error = res.error;
+    } else {
+      const res = await supabase.from('donations').insert([payload]);
+      error = res.error;
+    }
 
     if (error) {
       alert('Error saving donation: ' + error.message);
     } else {
       setShowDonationModal(false);
+      setEditingDonationId(null);
       setDonorName('');
       setDonationAmount('');
       setDonationTxnRef('');
       setDonorPan('');
+      setDonationDate('');
       setPaymentMode('Cash');
-      await loadAdminData(); // 👈 Fixed: Reload admin data after saving donation
+      await loadAdminData();
     }
     setSubmitting(false);
+  }
+
+  async function handleDeleteDonation(id: string) {
+    if (!window.confirm('Kya aap is donation entry ko delete karna chahte hain?')) return;
+    await supabase.from('donations').delete().eq('id', id);
+    await loadAdminData();
   }
 
   function handleExportDonationsCSV() {
     const headers = ['Receipt_No,Donor_Name,Amount_INR,Payment_Mode,Reference,Details_PAN_80G,Date'];
     const rows = donationsList.map(d =>
-      `"${d.receipt_number}","${d.donor_name}",${d.amount},"${d.payment_mode}","${d.transaction_ref || ''}","${(d.purpose || '').replace(/"/g, '""')}","${d.donation_date}"`
+      `"${d.receipt_number}","${d.donor_name}",${d.amount},"${d.payment_mode}","${d.transaction_ref || ''}","${(d.purpose || '').replace(/"/g, '""')}","${d.donation_date || d.created_at?.split('T')[0] || ''}"`
     );
     const csvContent = 'data:text/csv;charset=utf-8,' + [headers, ...rows].join('\n');
     const encodedUri = encodeURI(csvContent);
@@ -942,7 +962,7 @@ export default function AdminDashboardPage() {
                 <button onClick={handleExportDonationsCSV} style={{ backgroundColor: '#1e3a8a', color: '#ffffff', fontWeight: 600, fontSize: '0.8rem', padding: '0.5rem 0.9rem', borderRadius: '8px', border: 'none', cursor: 'pointer' }}>
                   📥 Export CSV
                 </button>
-                <button type="button" onClick={() => { setDonorName(''); setDonationAmount(''); setDonorPan(''); setDonationTxnRef(''); setPaymentMode('Cash'); setShowDonationModal(true); }} style={{ backgroundColor: '#15803d', color: '#ffffff', fontWeight: 600, fontSize: '0.85rem', padding: '0.5rem 1rem', borderRadius: '8px', border: 'none', cursor: 'pointer' }}>
+                <button type="button" onClick={() => { setEditingDonationId(null); setDonorName(''); setDonationAmount(''); setDonorPan(''); setDonationTxnRef(''); setDonationDate(''); setPaymentMode('Cash'); setShowDonationModal(true); }} style={{ backgroundColor: '#15803d', color: '#ffffff', fontWeight: 600, fontSize: '0.85rem', padding: '0.5rem 1rem', borderRadius: '8px', border: 'none', cursor: 'pointer' }}>
                   + Record Donation
                 </button>
               </div>
@@ -950,22 +970,36 @@ export default function AdminDashboardPage() {
             <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: '0.85rem' }}>
               <thead>
                 <tr style={{ borderBottom: '2px solid #e7e5e4', color: '#78716c' }}>
+                  <th style={{ padding: '0.6rem' }}>Date</th>
                   <th style={{ padding: '0.6rem' }}>Receipt #</th>
                   <th style={{ padding: '0.6rem' }}>Donor</th>
                   <th style={{ padding: '0.6rem' }}>Amount</th>
                   <th style={{ padding: '0.6rem' }}>Mode & Ref</th>
-                  <th style={{ padding: '0.6rem', textAlign: 'right' }}>Action</th>
+                  <th style={{ padding: '0.6rem', textAlign: 'right' }}>Actions</th>
                 </tr>
               </thead>
               <tbody>
                 {donationsList.map(d => (
                   <tr key={d.id} style={{ borderBottom: '1px solid #f5f5f4' }}>
+                    <td style={{ padding: '0.6rem', color: '#78716c' }}>{d.donation_date || d.created_at?.split('T')[0] || '—'}</td>
                     <td style={{ padding: '0.6rem', fontWeight: 700, color: '#b45309' }}>{d.receipt_number}</td>
                     <td style={{ padding: '0.6rem', fontWeight: 600 }}>{d.donor_name}</td>
                     <td style={{ padding: '0.6rem', fontWeight: 700 }}>₹{Number(d.amount).toLocaleString('en-IN')}</td>
                     <td style={{ padding: '0.6rem' }}>{d.payment_mode} {d.transaction_ref ? `(${d.transaction_ref})` : ''}</td>
-                    <td style={{ padding: '0.6rem', textAlign: 'right' }}>
-                      <button onClick={() => setReceiptToPrint(d)} style={{ padding: '0.3rem 0.65rem', fontSize: '0.75rem', backgroundColor: '#f0fdf4', color: '#15803d', border: '1px solid #86efac', borderRadius: '6px', fontWeight: 700, cursor: 'pointer' }}>Print 80G</button>
+                    <td style={{ padding: '0.6rem', textAlign: 'right', whiteSpace: 'nowrap' }}>
+                      <button onClick={() => setReceiptToPrint(d)} style={{ marginRight: '0.3rem', padding: '0.2rem 0.4rem', fontSize: '0.75rem', backgroundColor: '#f0fdf4', color: '#15803d', border: '1px solid #86efac', borderRadius: '4px', fontWeight: 700, cursor: 'pointer' }}>Print</button>
+                      <button onClick={() => {
+                        setEditingDonationId(d.id);
+                        setDonorName(d.donor_name);
+                        setDonationAmount(d.amount);
+                        setPaymentMode(d.payment_mode || 'Cash');
+                        setDonationTxnRef(d.transaction_ref || '');
+                        setDonorPan('');
+                        setDonationDate(d.donation_date || '');
+                        setReceiptToPrint(d);
+                        setShowDonationModal(true);
+                      }} style={{ marginRight: '0.3rem', padding: '0.2rem 0.4rem', fontSize: '0.75rem', border: '1px solid #d6d3d1', borderRadius: '4px', background: '#fff', cursor: 'pointer' }}>Edit</button>
+                      <button onClick={() => handleDeleteDonation(d.id)} style={{ padding: '0.2rem 0.4rem', fontSize: '0.75rem', border: '1px solid #fecaca', borderRadius: '4px', background: '#fef2f2', color: '#b91c1c', cursor: 'pointer' }}>Delete</button>
                     </td>
                   </tr>
                 ))}
@@ -1292,8 +1326,12 @@ export default function AdminDashboardPage() {
       {showDonationModal && (
         <div style={{ position: 'fixed', inset: 0, backgroundColor: 'rgba(0,0,0,0.5)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '1rem', zIndex: 110 }}>
           <div style={{ backgroundColor: '#ffffff', borderRadius: '16px', maxWidth: '480px', width: '100%', padding: '1.5rem', maxHeight: '90vh', overflowY: 'auto' }}>
-            <h3 style={{ fontSize: '1.2rem', fontWeight: 700, margin: '0 0 0.5rem 0', color: '#15803d' }}>🙏 Record Donation</h3>
+            <h3 style={{ fontSize: '1.2rem', fontWeight: 700, margin: '0 0 0.5rem 0', color: '#15803d' }}>{editingDonationId ? 'Edit Donation' : 'Record Donation'}</h3>
             <form onSubmit={handleSaveDonation} style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
+              <div>
+                <label style={{ fontSize: '0.75rem', fontWeight: 700, color: '#57534e' }}>Date *</label>
+                <input type="date" required value={donationDate} onChange={e => setDonationDate(e.target.value)} style={{ width: '100%', padding: '0.55rem', borderRadius: '6px', border: '1px solid #d6d3d1', boxSizing: 'border-box' }} />
+              </div>
               <input required value={donorName} onChange={e => setDonorName(e.target.value)} placeholder="Donor Name *" style={{ padding: '0.55rem', borderRadius: '6px', border: '1px solid #d6d3d1' }} />
               <input value={donorPan} onChange={e => setDonorPan(e.target.value)} placeholder="PAN Number (For 80G)" style={{ padding: '0.55rem', borderRadius: '6px', border: '1px solid #d6d3d1', textTransform: 'uppercase' }} />
               <input type="number" required value={donationAmount} onChange={e => setDonationAmount(e.target.value)} placeholder="Amount (₹) *" style={{ padding: '0.55rem', borderRadius: '6px', border: '1px solid #d6d3d1' }} />

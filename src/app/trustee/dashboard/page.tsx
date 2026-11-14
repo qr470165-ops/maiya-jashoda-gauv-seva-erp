@@ -3,11 +3,13 @@
 import { useEffect, useState } from 'react';
 import { supabase } from '@/lib/supabase';
 
-export default function TrusteeDashboardPage() {
+export default function AdminDashboardPage() {
   const [profile, setProfile] = useState<any>(null);
+  const [trustees, setTrustees] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
-  const [activeTab, setActiveTab] = useState<string>('cattle');
+
+  const [activeTab, setActiveTab] = useState<'cattle' | 'medical' | 'gavyam' | 'inventory' | 'donations' | 'expenses' | 'staff' | 'docs' | 'reports' | 'users'>('cattle');
 
   const [cattleList, setCattleList] = useState<any[]>([]);
   const [showAnimalModal, setShowAnimalModal] = useState(false);
@@ -42,6 +44,7 @@ export default function TrusteeDashboardPage() {
   const [gavyamNotes, setGavyamNotes] = useState('');
 
   const [inventoryList, setInventoryList] = useState<any[]>([]);
+  const [inventoryLogs, setInventoryLogs] = useState<any[]>([]);
   const [showItemModal, setShowItemModal] = useState(false);
   const [showStockLogModal, setShowStockLogModal] = useState(false);
   const [selectedItem, setSelectedItem] = useState<any>(null);
@@ -56,12 +59,15 @@ export default function TrusteeDashboardPage() {
 
   const [donationsList, setDonationsList] = useState<any[]>([]);
   const [showDonationModal, setShowDonationModal] = useState(false);
+  const [editingDonationId, setEditingDonationId] = useState<string | null>(null);
   const [receiptToPrint, setReceiptToPrint] = useState<any | null>(null);
   const [donorName, setDonorName] = useState('');
   const [donationAmount, setDonationAmount] = useState('');
   const [paymentMode, setPaymentMode] = useState('Cash');
   const [donationTxnRef, setDonationTxnRef] = useState('');
   const [donorPan, setDonorPan] = useState('');
+  const [donationDate, setDonationDate] = useState('');
+  const [donationPurpose, setDonationPurpose] = useState('General Gau Seva (12A & 80G Eligible)');
 
   const [expensesList, setExpensesList] = useState<any[]>([]);
   const [showExpenseModal, setShowExpenseModal] = useState(false);
@@ -92,32 +98,66 @@ export default function TrusteeDashboardPage() {
   const [docExpiry, setDocExpiry] = useState('');
   const [docUrl, setDocUrl] = useState('');
 
-  async function loadTrusteeData() {
+  const [userList, setUserList] = useState<any[]>([]);
+  const [showUserModal, setShowUserModal] = useState(false);
+  const [showEditUserModal, setShowEditUserModal] = useState(false);
+  const [showResetPwModal, setShowResetPwModal] = useState(false);
+  const [newUserName, setNewUserName] = useState('');
+  const [newUserId, setNewUserId] = useState('');
+  const [newUserPassword, setNewUserPassword] = useState('');
+  const [newUserRole, setNewUserRole] = useState<'admin' | 'user'>('user');
+  const [newUserModules, setNewUserModules] = useState<string[]>(['cattle', 'medical', 'gavyam', 'inventory', 'donations', 'expenses', 'staff', 'docs', 'reports']);
+  const [selectedUserToEdit, setSelectedUserToEdit] = useState<any | null>(null);
+  const [editUserName, setEditUserName] = useState('');
+  const [editUserRole, setEditUserRole] = useState<'admin' | 'user'>('admin');
+  const [editUserModules, setEditUserModules] = useState<string[]>([]);
+  const [resetPwInput, setResetPwInput] = useState('');
+
+  async function refreshProfiles(currentFallbackProfile?: any) {
+    try {
+      const { data: rpcJson } = await supabase.rpc('get_all_trustees');
+      if (Array.isArray(rpcJson) && rpcJson.length > 0) {
+        setUserList(rpcJson);
+        setTrustees(rpcJson);
+        return rpcJson;
+      }
+    } catch (e) {}
+
+    const { data: directProfiles } = await supabase
+      .from('profiles')
+      .select('id, full_name, trustee_id, role, assigned_modules');
+
+    if (directProfiles && directProfiles.length > 0) {
+      setUserList(directProfiles);
+      setTrustees(directProfiles);
+      return directProfiles;
+    }
+
+    if (currentFallbackProfile) {
+      setUserList([currentFallbackProfile]);
+      setTrustees([currentFallbackProfile]);
+    }
+    return [];
+  }
+
+  async function loadAdminData() {
     const { data: { user } } = await supabase.auth.getUser();
     if (!user) {
       window.location.href = '/';
       return;
     }
 
-    const emailPrefix = user.email?.split('@')[0]?.toUpperCase() || 'TRUSTEE';
-    const { data: allProfiles } = await supabase.from('profiles').select('*');
-    const userProfile = allProfiles?.find((t: any) => t.id === user.id) || allProfiles?.find((t: any) => t.trustee_id === emailPrefix);
-
-    const defaultTrusteeModules = ['cattle', 'medical', 'gavyam', 'inventory', 'donations', 'expenses', 'staff', 'docs', 'reports'];
-    const finalModules = Array.isArray(userProfile?.assigned_modules) && userProfile.assigned_modules.length > 0
-      ? userProfile.assigned_modules.filter((m: string) => m !== 'users' && m !== 'tasks')
-      : defaultTrusteeModules;
-
+    const emailPrefix = user.email?.split('@')[0]?.toUpperCase() || 'SUPERADMIN';
     const currentProfile = {
       id: user.id,
-      full_name: userProfile?.full_name || user.email?.split('@')[0] || 'Trustee',
-      trustee_id: userProfile?.trustee_id || emailPrefix,
-      role: 'user',
-      assigned_modules: finalModules
+      full_name: user.email === 'sushanto@maiyajashoda.org' ? 'Sushanto Chakraborty' : (user.email === 'balvirgiri@maiyajashoda.org' ? 'Balvir Giri' : 'Trust Super Admin'),
+      role: 'admin',
+      trustee_id: emailPrefix,
+      assigned_modules: ['cattle', 'medical', 'gavyam', 'inventory', 'donations', 'expenses', 'staff', 'docs', 'reports', 'users']
     };
-
     setProfile(currentProfile);
-    setActiveTab(prev => (prev && finalModules.includes(prev) ? prev : finalModules[0]));
+
+    await refreshProfiles(currentProfile);
 
     const { data: cattle } = await supabase.from('cattle').select('*').order('created_at', { ascending: false });
     setCattleList(cattle || []);
@@ -134,10 +174,13 @@ export default function TrusteeDashboardPage() {
     const { data: inv } = await supabase.from('inventory').select('*').order('item_name', { ascending: true });
     setInventoryList(inv || []);
 
-    const { data: dons } = await supabase.from('donations').select('*').order('created_at', { ascending: false });
+    const { data: invLogs } = await supabase.from('inventory_logs').select('*, inventory(item_name, unit)').order('logged_at', { ascending: false }).limit(25);
+    setInventoryLogs(invLogs || []);
+
+    const { data: dons } = await supabase.from('donations').select('*').order('id', { ascending: false });
     setDonationsList(dons || []);
 
-    const { data: exps } = await supabase.from('expenses').select('*').order('created_at', { ascending: false });
+    const { data: exps } = await supabase.from('expenses').select('*').order('id', { ascending: false });
     setExpensesList(exps || []);
 
     const { data: stf } = await supabase.from('sevadars').select('*').order('created_at', { ascending: false });
@@ -150,7 +193,7 @@ export default function TrusteeDashboardPage() {
   }
 
   useEffect(() => {
-    loadTrusteeData();
+    loadAdminData();
   }, []);
 
   async function handleSaveAnimal(e: React.FormEvent) {
@@ -181,14 +224,14 @@ export default function TrusteeDashboardPage() {
     setName('');
     setSponsorName('');
     setMotherTag('');
-    await loadTrusteeData();
+    await loadAdminData();
     setSubmitting(false);
   }
 
   async function handleDeleteAnimal(item: any) {
     if (!window.confirm(`Kya aap "${item.name}" (${item.tag_number}) ko remove karna chahte hain?`)) return;
     await supabase.from('cattle').delete().eq('id', item.id);
-    await loadTrusteeData();
+    await loadAdminData();
   }
 
   async function handleSaveMedical(e: React.FormEvent) {
@@ -209,20 +252,20 @@ export default function TrusteeDashboardPage() {
     setShowMedicalModal(false);
     setCondition('');
     setTreatmentDetails('');
-    await loadTrusteeData();
+    await loadAdminData();
     setSubmitting(false);
   }
 
   async function handleDeleteMedical(id: string) {
     if (!window.confirm('Kya aap is medical entry ko delete karna chahte hain?')) return;
     await supabase.from('medical_records').delete().eq('id', id);
-    await loadTrusteeData();
+    await loadAdminData();
   }
 
   async function handleMarkRecovered(rec: any) {
     await supabase.from('medical_records').update({ status: 'Recovered' }).eq('id', rec.id);
     await supabase.from('cattle').update({ health_status: 'Healthy' }).eq('id', rec.cattle_id);
-    await loadTrusteeData();
+    await loadAdminData();
   }
 
   async function handleSaveVaccine(e: React.FormEvent) {
@@ -246,7 +289,7 @@ export default function TrusteeDashboardPage() {
       setVacCattleTag('');
       setCustomVaccine('');
       setVacDueDate('');
-      await loadTrusteeData();
+      await loadAdminData();
     }
     setSubmitting(false);
   }
@@ -254,12 +297,12 @@ export default function TrusteeDashboardPage() {
   async function handleDeleteVaccine(id: string) {
     if (!window.confirm('Kya aap is vaccine schedule ko delete karna chahte hain?')) return;
     await supabase.from('vaccinations').delete().eq('id', id);
-    await loadTrusteeData();
+    await loadAdminData();
   }
 
   async function handleCompleteVaccine(v: any) {
     await supabase.from('vaccinations').update({ status: 'Completed' }).eq('id', v.id);
-    await loadTrusteeData();
+    await loadAdminData();
   }
 
   async function handleSaveGavyam(e: React.FormEvent) {
@@ -276,7 +319,7 @@ export default function TrusteeDashboardPage() {
     setEveningMilk('');
     setCalfMilk('');
     setGavyamNotes('');
-    await loadTrusteeData();
+    await loadAdminData();
     setSubmitting(false);
   }
 
@@ -305,7 +348,7 @@ export default function TrusteeDashboardPage() {
     setNewItemName('');
     setNewItemQty('');
     setShowItemModal(false);
-    await loadTrusteeData();
+    await loadAdminData();
     setSubmitting(false);
   }
 
@@ -327,7 +370,7 @@ export default function TrusteeDashboardPage() {
     setShowStockLogModal(false);
     setLogQty('');
     setLogNotes('');
-    await loadTrusteeData();
+    await loadAdminData();
     setSubmitting(false);
   }
 
@@ -337,35 +380,53 @@ export default function TrusteeDashboardPage() {
     if (!donorName || isNaN(amt) || amt <= 0) return;
     setSubmitting(true);
 
-    const receipt = `MJGST-2026-${Math.floor(1000 + Math.random() * 9000)}`;
+    const receipt = editingDonationId ? receiptToPrint?.receipt_number : `MJGST-2026-${Math.floor(1000 + Math.random() * 9000)}`;
 
-    const { error } = await supabase.from('donations').insert([{
+    const payload: any = {
       donor_name: donorName.trim(),
       amount: amt,
       payment_mode: paymentMode,
       transaction_ref: paymentMode !== 'Cash' ? donationTxnRef.trim() : null,
       receipt_number: receipt,
       purpose: `General Gau Seva | PAN: ${donorPan ? donorPan.toUpperCase() : 'N/A'} (12A & 80G Certified)`,
-    }]);
+      donation_date: donationDate || new Date().toISOString().split('T')[0]
+    };
+
+    let error = null;
+    if (editingDonationId) {
+      const res = await supabase.from('donations').update(payload).eq('id', editingDonationId);
+      error = res.error;
+    } else {
+      const res = await supabase.from('donations').insert([payload]);
+      error = res.error;
+    }
 
     if (error) {
       alert('Error saving donation: ' + error.message);
     } else {
       setShowDonationModal(false);
+      setEditingDonationId(null);
       setDonorName('');
       setDonationAmount('');
       setDonationTxnRef('');
       setDonorPan('');
+      setDonationDate('');
       setPaymentMode('Cash');
-      await loadTrusteeData(); // 👈 Fixed: Data reload added here
+      await loadAdminData();
     }
     setSubmitting(false);
+  }
+
+  async function handleDeleteDonation(id: string) {
+    if (!window.confirm('Kya aap is donation entry ko delete karna chahte hain?')) return;
+    await supabase.from('donations').delete().eq('id', id);
+    await loadAdminData();
   }
 
   function handleExportDonationsCSV() {
     const headers = ['Receipt_No,Donor_Name,Amount_INR,Payment_Mode,Reference,Details_PAN_80G,Date'];
     const rows = donationsList.map(d =>
-      `"${d.receipt_number}","${d.donor_name}",${d.amount},"${d.payment_mode}","${d.transaction_ref || ''}","${(d.purpose || '').replace(/"/g, '""')}","${d.donation_date}"`
+      `"${d.receipt_number}","${d.donor_name}",${d.amount},"${d.payment_mode}","${d.transaction_ref || ''}","${(d.purpose || '').replace(/"/g, '""')}","${d.donation_date || d.created_at?.split('T')[0] || ''}"`
     );
     const csvContent = 'data:text/csv;charset=utf-8,' + [headers, ...rows].join('\n');
     const encodedUri = encodeURI(csvContent);
@@ -416,7 +477,7 @@ export default function TrusteeDashboardPage() {
       setExpensePaidTo('');
       setExpenseBillNo('');
       setExpensePaymentMode('Cash');
-      await loadTrusteeData();
+      await loadAdminData();
     }
     setSubmitting(false);
   }
@@ -424,7 +485,7 @@ export default function TrusteeDashboardPage() {
   async function handleDeleteExpense(id: string) {
     if (!window.confirm('Kya aap is expense record ko delete karna chahte hain?')) return;
     await supabase.from('expenses').delete().eq('id', id);
-    await loadTrusteeData();
+    await loadAdminData();
   }
 
   async function handleSaveStaff(e: React.FormEvent) {
@@ -460,7 +521,7 @@ export default function TrusteeDashboardPage() {
       setStaffSalary('');
       setStaffAdvance('0');
       setStaffAdvanceNotes('');
-      await loadTrusteeData();
+      await loadAdminData();
     }
     setSubmitting(false);
   }
@@ -468,7 +529,7 @@ export default function TrusteeDashboardPage() {
   async function handleDeleteStaff(id: string) {
     if (!window.confirm('Kya aap is sevadar ko delete karna chahte hain?')) return;
     await supabase.from('sevadars').delete().eq('id', id);
-    await loadTrusteeData();
+    await loadAdminData();
   }
 
   async function handleSaveDoc(e: React.FormEvent) {
@@ -492,20 +553,81 @@ export default function TrusteeDashboardPage() {
       setDocNumber('');
       setDocExpiry('');
       setDocUrl('');
-      await loadTrusteeData();
+      await loadAdminData();
     }
     setSubmitting(false);
   }
 
-  if (loading) {
-    return (
-      <main style={{ minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center', backgroundColor: '#f5f5f4', fontFamily: 'sans-serif' }}>
-        <p style={{ color: '#57534e', fontSize: '1.1rem', fontWeight: 600 }}>Loading Trustee ERP Portal...</p>
-      </main>
-    );
+  async function handleCreateUser(e: React.FormEvent) {
+    e.preventDefault();
+    const cleanUserId = newUserId.trim();
+    if (!newUserName.trim() || !cleanUserId || !newUserPassword.trim()) return;
+    setSubmitting(true);
+
+    const { data: res, error: rpcError } = await supabase.rpc('admin_create_user', {
+      new_username: newUserName.trim(),
+      new_user_id: cleanUserId,
+      new_password: newUserPassword.trim(),
+      new_role: newUserRole,
+      new_modules: newUserModules
+    });
+
+    if (rpcError || (res && !res.success)) {
+      alert('Error: ' + (rpcError?.message || res?.error));
+      setSubmitting(false);
+      return;
+    }
+
+    setShowUserModal(false);
+    setNewUserName('');
+    setNewUserId('');
+    setNewUserPassword('');
+    await refreshProfiles(profile);
+    setSubmitting(false);
+    alert(`User ID "${cleanUserId.toUpperCase()}" successfully create ho gaya!`);
   }
 
-  const assignedModules: string[] = profile?.assigned_modules || ['cattle', 'medical', 'gavyam', 'inventory', 'donations', 'expenses', 'staff', 'docs', 'reports'];
+  function handleOpenEditUser(u: any) {
+    setSelectedUserToEdit(u);
+    setEditUserName(u.full_name || '');
+    setEditUserRole(u.role === 'super_admin' || u.role === 'admin' ? 'admin' : 'user');
+    setEditUserModules(u.assigned_modules || ['cattle', 'medical', 'gavyam', 'inventory', 'donations', 'expenses', 'staff', 'docs', 'reports']);
+    setShowEditUserModal(true);
+  }
+
+  async function handleSaveEditUser(e: React.FormEvent) {
+    e.preventDefault();
+    if (!selectedUserToEdit || !editUserName.trim()) return;
+    setSubmitting(true);
+
+    await supabase.rpc('admin_update_profile', {
+      target_profile_id: selectedUserToEdit.id,
+      new_name: editUserName.trim(),
+      new_role: editUserRole,
+      new_modules: editUserModules
+    });
+
+    setShowEditUserModal(false);
+    await refreshProfiles(profile);
+    setSubmitting(false);
+  }
+
+  async function handleSaveResetPassword(e: React.FormEvent) {
+    e.preventDefault();
+    if (!selectedUserToEdit || !resetPwInput.trim()) return;
+    setSubmitting(true);
+
+    await supabase.rpc('admin_reset_password', {
+      target_user_id: selectedUserToEdit.trustee_id,
+      new_password: resetPwInput.trim()
+    });
+
+    setShowResetPwModal(false);
+    setResetPwInput('');
+    setSubmitting(false);
+    alert('Password reset successfully!');
+  }
+
   const sickAnimals = cattleList.filter(c => c.health_status === 'Under Treatment' || c.health_status === 'Critical');
   const healthyCount = cattleList.filter(c => c.health_status === 'Healthy').length;
   const lowStockCount = inventoryList.filter(i => Number(i.quantity) <= Number(i.min_alert_threshold)).length;
@@ -514,6 +636,14 @@ export default function TrusteeDashboardPage() {
   const netTrustBalance = totalDonations - totalExpenses;
   const pendingVaccines = vaccinationsList.filter(v => v.status === 'Pending').length;
   const sickCattleList = cattleList.filter(c => c.health_status === 'Under Treatment' || c.health_status === 'Critical');
+
+  if (loading) {
+    return (
+      <main style={{ minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center', backgroundColor: '#f5f5f4', fontFamily: 'sans-serif' }}>
+        <p style={{ color: '#57534e', fontSize: '1.1rem', fontWeight: 600 }}>Loading Super Admin ERP Portal...</p>
+      </main>
+    );
+  }
 
   return (
     <main style={{ minHeight: '100vh', backgroundColor: '#f5f5f4', padding: '1.25rem', fontFamily: 'sans-serif' }}>
@@ -525,7 +655,7 @@ export default function TrusteeDashboardPage() {
               Maiya Jashoda Gauv Seva Trust
             </h1>
             <p style={{ fontSize: '0.75rem', color: '#b45309', fontWeight: 700, textTransform: 'uppercase', margin: '0.15rem 0 0' }}>
-              {profile?.full_name} &bull; ROLE: TRUSTEE &bull; ID: {profile?.trustee_id}
+              {profile?.full_name} &bull; ROLE: SUPER ADMIN &bull; ID: {profile?.trustee_id}
             </p>
           </div>
         </div>
@@ -540,51 +670,36 @@ export default function TrusteeDashboardPage() {
 
       <div style={{ maxWidth: '1280px', margin: '1.25rem auto 0', display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
         <div style={{ display: 'flex', gap: '0.45rem', borderBottom: '2px solid #e7e5e4', paddingBottom: '0.5rem', flexWrap: 'wrap', overflowX: 'auto' }}>
-          {assignedModules.includes('cattle') && (
-            <button onClick={() => setActiveTab('cattle')} style={{ padding: '0.5rem 0.9rem', borderRadius: '8px', border: 'none', fontWeight: 700, fontSize: '0.8rem', cursor: 'pointer', backgroundColor: activeTab === 'cattle' ? '#b45309' : '#e7e5e4', color: activeTab === 'cattle' ? '#fff' : '#44403c', whiteSpace: 'nowrap' }}>
-              🐄 Animal & Dattak ({cattleList.length})
-            </button>
-          )}
-          {assignedModules.includes('medical') && (
-            <button onClick={() => setActiveTab('medical')} style={{ padding: '0.5rem 0.9rem', borderRadius: '8px', border: 'none', fontWeight: 700, fontSize: '0.8rem', cursor: 'pointer', backgroundColor: activeTab === 'medical' ? '#b45309' : '#e7e5e4', color: activeTab === 'medical' ? '#fff' : '#44403c', whiteSpace: 'nowrap' }}>
-              🩺 Medical & Vaccine ({sickAnimals.length + pendingVaccines})
-            </button>
-          )}
-          {assignedModules.includes('gavyam') && (
-            <button onClick={() => setActiveTab('gavyam')} style={{ padding: '0.5rem 0.9rem', borderRadius: '8px', border: 'none', fontWeight: 700, fontSize: '0.8rem', cursor: 'pointer', backgroundColor: activeTab === 'gavyam' ? '#b45309' : '#e7e5e4', color: activeTab === 'gavyam' ? '#fff' : '#44403c', whiteSpace: 'nowrap' }}>
-              🥛 Doodh & Gavyam ({gavyamList.length})
-            </button>
-          )}
-          {assignedModules.includes('inventory') && (
-            <button onClick={() => setActiveTab('inventory')} style={{ padding: '0.5rem 0.9rem', borderRadius: '8px', border: 'none', fontWeight: 700, fontSize: '0.8rem', cursor: 'pointer', backgroundColor: activeTab === 'inventory' ? '#b45309' : '#e7e5e4', color: activeTab === 'inventory' ? '#fff' : '#44403c', whiteSpace: 'nowrap' }}>
-              🌾 Chara & Stock {lowStockCount > 0 && `(⚠️ ${lowStockCount})`}
-            </button>
-          )}
-          {assignedModules.includes('donations') && (
-            <button onClick={() => setActiveTab('donations')} style={{ padding: '0.5rem 0.9rem', borderRadius: '8px', border: 'none', fontWeight: 700, fontSize: '0.8rem', cursor: 'pointer', backgroundColor: activeTab === 'donations' ? '#b45309' : '#e7e5e4', color: activeTab === 'donations' ? '#fff' : '#44403c', whiteSpace: 'nowrap' }}>
-              🙏 Donations 80G (₹{totalDonations.toLocaleString('en-IN')})
-            </button>
-          )}
-          {assignedModules.includes('expenses') && (
-            <button onClick={() => setActiveTab('expenses')} style={{ padding: '0.5rem 0.9rem', borderRadius: '8px', border: 'none', fontWeight: 700, fontSize: '0.8rem', cursor: 'pointer', backgroundColor: activeTab === 'expenses' ? '#b45309' : '#e7e5e4', color: activeTab === 'expenses' ? '#fff' : '#44403c', whiteSpace: 'nowrap' }}>
-              🧾 Expenses (₹{totalExpenses.toLocaleString('en-IN')})
-            </button>
-          )}
-          {assignedModules.includes('staff') && (
-            <button onClick={() => setActiveTab('staff')} style={{ padding: '0.5rem 0.9rem', borderRadius: '8px', border: 'none', fontWeight: 700, fontSize: '0.8rem', cursor: 'pointer', backgroundColor: activeTab === 'staff' ? '#b45309' : '#e7e5e4', color: activeTab === 'staff' ? '#fff' : '#44403c', whiteSpace: 'nowrap' }}>
-              👷 Sevadar & Salary ({staffList.length})
-            </button>
-          )}
-          {assignedModules.includes('docs') && (
-            <button onClick={() => setActiveTab('docs')} style={{ padding: '0.5rem 0.9rem', borderRadius: '8px', border: 'none', fontWeight: 700, fontSize: '0.8rem', cursor: 'pointer', backgroundColor: activeTab === 'docs' ? '#b45309' : '#e7e5e4', color: activeTab === 'docs' ? '#fff' : '#44403c', whiteSpace: 'nowrap' }}>
-              📁 Document Vault ({docsList.length})
-            </button>
-          )}
-          {assignedModules.includes('reports') && (
-            <button onClick={() => setActiveTab('reports')} style={{ padding: '0.5rem 0.9rem', borderRadius: '8px', border: 'none', fontWeight: 700, fontSize: '0.8rem', cursor: 'pointer', backgroundColor: activeTab === 'reports' ? '#b45309' : '#e7e5e4', color: activeTab === 'reports' ? '#fff' : '#44403c', whiteSpace: 'nowrap' }}>
-              📊 Reports & Analytics
-            </button>
-          )}
+          <button onClick={() => setActiveTab('cattle')} style={{ padding: '0.5rem 0.9rem', borderRadius: '8px', border: 'none', fontWeight: 700, fontSize: '0.8rem', cursor: 'pointer', backgroundColor: activeTab === 'cattle' ? '#b45309' : '#e7e5e4', color: activeTab === 'cattle' ? '#fff' : '#44403c', whiteSpace: 'nowrap' }}>
+            🐄 Animal & Dattak ({cattleList.length})
+          </button>
+          <button onClick={() => setActiveTab('medical')} style={{ padding: '0.5rem 0.9rem', borderRadius: '8px', border: 'none', fontWeight: 700, fontSize: '0.8rem', cursor: 'pointer', backgroundColor: activeTab === 'medical' ? '#b45309' : '#e7e5e4', color: activeTab === 'medical' ? '#fff' : '#44403c', whiteSpace: 'nowrap' }}>
+            🩺 Medical & Vaccine ({sickAnimals.length + pendingVaccines})
+          </button>
+          <button onClick={() => setActiveTab('gavyam')} style={{ padding: '0.5rem 0.9rem', borderRadius: '8px', border: 'none', fontWeight: 700, fontSize: '0.8rem', cursor: 'pointer', backgroundColor: activeTab === 'gavyam' ? '#b45309' : '#e7e5e4', color: activeTab === 'gavyam' ? '#fff' : '#44403c', whiteSpace: 'nowrap' }}>
+            🥛 Doodh & Gavyam ({gavyamList.length})
+          </button>
+          <button onClick={() => setActiveTab('inventory')} style={{ padding: '0.5rem 0.9rem', borderRadius: '8px', border: 'none', fontWeight: 700, fontSize: '0.8rem', cursor: 'pointer', backgroundColor: activeTab === 'inventory' ? '#b45309' : '#e7e5e4', color: activeTab === 'inventory' ? '#fff' : '#44403c', whiteSpace: 'nowrap' }}>
+            🌾 Chara & Stock {lowStockCount > 0 && `(⚠️ ${lowStockCount})`}
+          </button>
+          <button onClick={() => setActiveTab('donations')} style={{ padding: '0.5rem 0.9rem', borderRadius: '8px', border: 'none', fontWeight: 700, fontSize: '0.8rem', cursor: 'pointer', backgroundColor: activeTab === 'donations' ? '#b45309' : '#e7e5e4', color: activeTab === 'donations' ? '#fff' : '#44403c', whiteSpace: 'nowrap' }}>
+            🙏 Donations 80G (₹{totalDonations.toLocaleString('en-IN')})
+          </button>
+          <button onClick={() => setActiveTab('expenses')} style={{ padding: '0.5rem 0.9rem', borderRadius: '8px', border: 'none', fontWeight: 700, fontSize: '0.8rem', cursor: 'pointer', backgroundColor: activeTab === 'expenses' ? '#b45309' : '#e7e5e4', color: activeTab === 'expenses' ? '#fff' : '#44403c', whiteSpace: 'nowrap' }}>
+            🧾 Expenses (₹{totalExpenses.toLocaleString('en-IN')})
+          </button>
+          <button onClick={() => setActiveTab('staff')} style={{ padding: '0.5rem 0.9rem', borderRadius: '8px', border: 'none', fontWeight: 700, fontSize: '0.8rem', cursor: 'pointer', backgroundColor: activeTab === 'staff' ? '#b45309' : '#e7e5e4', color: activeTab === 'staff' ? '#fff' : '#44403c', whiteSpace: 'nowrap' }}>
+            👷 Sevadar & Salary ({staffList.length})
+          </button>
+          <button onClick={() => setActiveTab('docs')} style={{ padding: '0.5rem 0.9rem', borderRadius: '8px', border: 'none', fontWeight: 700, fontSize: '0.8rem', cursor: 'pointer', backgroundColor: activeTab === 'docs' ? '#b45309' : '#e7e5e4', color: activeTab === 'docs' ? '#fff' : '#44403c', whiteSpace: 'nowrap' }}>
+            📁 Document Vault ({docsList.length})
+          </button>
+          <button onClick={() => setActiveTab('reports')} style={{ padding: '0.5rem 0.9rem', borderRadius: '8px', border: 'none', fontWeight: 700, fontSize: '0.8rem', cursor: 'pointer', backgroundColor: activeTab === 'reports' ? '#b45309' : '#e7e5e4', color: activeTab === 'reports' ? '#fff' : '#44403c', whiteSpace: 'nowrap' }}>
+            📊 Reports & Analytics
+          </button>
+          <button onClick={() => setActiveTab('users')} style={{ padding: '0.5rem 0.9rem', borderRadius: '8px', border: 'none', fontWeight: 700, fontSize: '0.8rem', cursor: 'pointer', backgroundColor: activeTab === 'users' ? '#1e3a8a' : '#dbeafe', color: activeTab === 'users' ? '#fff' : '#1e40af', whiteSpace: 'nowrap' }}>
+            👥 User Management ({userList.length})
+          </button>
         </div>
 
         {activeTab === 'cattle' && (
@@ -613,6 +728,7 @@ export default function TrusteeDashboardPage() {
               </button>
             </div>
 
+            {/* --- DESKTOP TABLE VIEW --- */}
             <div className="hidden md:block overflow-x-auto">
               <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: '0.85rem' }}>
                 <thead>
@@ -654,6 +770,7 @@ export default function TrusteeDashboardPage() {
               </table>
             </div>
 
+            {/* --- MOBILE CARD VIEW --- */}
             <div className="block md:hidden" style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem', marginTop: '0.5rem' }}>
               {cattleList.map(item => (
                 <div key={item.id} style={{ backgroundColor: '#fafaf9', border: '1px solid #e7e5e4', borderRadius: '12px', padding: '1rem', display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
@@ -679,12 +796,14 @@ export default function TrusteeDashboardPage() {
           </div>
         )}
 
+        {/* Other tabs remain fully functional */}
         {activeTab === 'medical' && (
           <div style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
             <div style={{ backgroundColor: '#ffffff', borderRadius: '16px', padding: '1.25rem', border: '1px solid #e7e5e4', overflowX: 'auto' }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem', flexWrap: 'wrap', gap: '0.75rem' }}>
                 <div>
                   <h2 style={{ fontSize: '1.15rem', fontWeight: 700, margin: 0 }}>Chikitsa & Ongoing Treatments</h2>
+                  <p style={{ margin: '0.15rem 0 0', fontSize: '0.8rem', color: '#78716c' }}>Showing only sick or under-treatment animals</p>
                 </div>
                 <button type="button" onClick={() => setShowMedicalModal(true)} style={{ backgroundColor: '#b45309', color: '#ffffff', fontWeight: 600, fontSize: '0.85rem', padding: '0.5rem 1rem', borderRadius: '8px', border: 'none', cursor: 'pointer' }}>
                   + New Treatment Entry
@@ -695,7 +814,8 @@ export default function TrusteeDashboardPage() {
                   <tr style={{ borderBottom: '2px solid #e7e5e4', color: '#78716c' }}>
                     <th style={{ padding: '0.6rem' }}>Animal</th>
                     <th style={{ padding: '0.6rem' }}>Diagnosis</th>
-                    <th style={{ padding: '0.6rem' }}>Treatment</th>
+                    <th style={{ padding: '0.6rem' }}>Treatment & Medicines</th>
+                    <th style={{ padding: '0.6rem' }}>Doctor</th>
                     <th style={{ padding: '0.6rem' }}>Status</th>
                     <th style={{ padding: '0.6rem', textAlign: 'right' }}>Action</th>
                   </tr>
@@ -703,14 +823,16 @@ export default function TrusteeDashboardPage() {
                 <tbody>
                   {medicalRecords.map(m => (
                     <tr key={m.id} style={{ borderBottom: '1px solid #f5f5f4' }}>
-                      <td style={{ padding: '0.6rem', fontWeight: 700, color: '#b45309' }}>{m.cattle?.tag_number}</td>
+                      <td style={{ padding: '0.6rem', fontWeight: 700, color: '#b45309' }}>{m.cattle?.tag_number} ({m.cattle?.name})</td>
                       <td style={{ padding: '0.6rem', fontWeight: 600 }}>{m.condition}</td>
                       <td style={{ padding: '0.6rem' }}>{m.treatment_details || '—'}</td>
+                      <td style={{ padding: '0.6rem' }}>{m.vet_name}</td>
                       <td style={{ padding: '0.6rem' }}>{m.status}</td>
                       <td style={{ padding: '0.6rem', textAlign: 'right', whiteSpace: 'nowrap' }}>
                         {m.status !== 'Recovered' ? (
-                          <button onClick={() => handleMarkRecovered(m)} style={{ padding: '0.25rem 0.55rem', fontSize: '0.75rem', borderRadius: '4px', border: '1px solid #86efac', backgroundColor: '#f0fdf4', color: '#15803d', fontWeight: 700, cursor: 'pointer' }}>Cured</button>
-                        ) : <span style={{ fontSize: '0.75rem', color: '#15803d', fontWeight: 700 }}>✓</span>}
+                          <button onClick={() => handleMarkRecovered(m)} style={{ padding: '0.25rem 0.55rem', fontSize: '0.75rem', borderRadius: '4px', border: '1px solid #86efac', backgroundColor: '#f0fdf4', color: '#15803d', fontWeight: 700, cursor: 'pointer' }}>Mark Cured</button>
+                        ) : <span style={{ fontSize: '0.75rem', color: '#15803d', fontWeight: 700 }}>✓ Healthy</span>}
+                        <button onClick={() => handleDeleteMedical(m.id)} style={{ marginLeft: '0.4rem', padding: '0.25rem 0.5rem', fontSize: '0.75rem', borderRadius: '4px', border: '1px solid #fecaca', backgroundColor: '#fef2f2', color: '#b91c1c', cursor: 'pointer' }}>🗑️</button>
                       </td>
                     </tr>
                   ))}
@@ -721,17 +843,18 @@ export default function TrusteeDashboardPage() {
             <div style={{ backgroundColor: '#ffffff', borderRadius: '16px', padding: '1.25rem', border: '1px solid #e7e5e4', overflowX: 'auto' }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem', flexWrap: 'wrap', gap: '0.75rem' }}>
                 <div>
-                  <h2 style={{ fontSize: '1.15rem', fontWeight: 700, margin: 0 }}>💉 Vaccination Schedule</h2>
+                  <h2 style={{ fontSize: '1.15rem', fontWeight: 700, margin: 0 }}>💉 Vaccination & Deworming Schedule</h2>
+                  <p style={{ margin: '0.15rem 0 0', fontSize: '0.8rem', color: '#78716c' }}>Applicable for all animals anytime</p>
                 </div>
                 <button type="button" onClick={() => setShowVaccineModal(true)} style={{ backgroundColor: '#15803d', color: '#ffffff', fontWeight: 600, fontSize: '0.85rem', padding: '0.5rem 1rem', borderRadius: '8px', border: 'none', cursor: 'pointer' }}>
-                  + Schedule
+                  + Schedule Vaccine
                 </button>
               </div>
               <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: '0.85rem' }}>
                 <thead>
                   <tr style={{ borderBottom: '2px solid #e7e5e4', color: '#78716c' }}>
-                    <th style={{ padding: '0.6rem' }}>Tag</th>
-                    <th style={{ padding: '0.6rem' }}>Vaccine</th>
+                    <th style={{ padding: '0.6rem' }}>Animal Tag</th>
+                    <th style={{ padding: '0.6rem' }}>Vaccine / Dose Type</th>
                     <th style={{ padding: '0.6rem' }}>Due Date</th>
                     <th style={{ padding: '0.6rem' }}>Status</th>
                     <th style={{ padding: '0.6rem', textAlign: 'right' }}>Action</th>
@@ -744,10 +867,11 @@ export default function TrusteeDashboardPage() {
                       <td style={{ padding: '0.6rem', fontWeight: 600 }}>{v.vaccine_type}</td>
                       <td style={{ padding: '0.6rem' }}>{v.due_date}</td>
                       <td style={{ padding: '0.6rem' }}>{v.status}</td>
-                      <td style={{ padding: '0.6rem', textAlign: 'right' }}>
+                      <td style={{ padding: '0.6rem', textAlign: 'right', whiteSpace: 'nowrap' }}>
                         {v.status === 'Pending' ? (
                           <button onClick={() => handleCompleteVaccine(v)} style={{ padding: '0.25rem 0.55rem', fontSize: '0.75rem', borderRadius: '4px', border: '1px solid #86efac', backgroundColor: '#f0fdf4', color: '#15803d', fontWeight: 700, cursor: 'pointer' }}>Done</button>
-                        ) : <span style={{ fontSize: '0.75rem', color: '#15803d', fontWeight: 700 }}>✓</span>}
+                        ) : <span style={{ fontSize: '0.75rem', color: '#15803d', fontWeight: 700 }}>✓ Done</span>}
+                        <button onClick={() => handleDeleteVaccine(v.id)} style={{ marginLeft: '0.4rem', padding: '0.25rem 0.5rem', fontSize: '0.75rem', borderRadius: '4px', border: '1px solid #fecaca', backgroundColor: '#fef2f2', color: '#b91c1c', cursor: 'pointer' }}>🗑️</button>
                       </td>
                     </tr>
                   ))}
@@ -760,8 +884,12 @@ export default function TrusteeDashboardPage() {
         {activeTab === 'gavyam' && (
           <div style={{ backgroundColor: '#ffffff', borderRadius: '16px', padding: '1.25rem', border: '1px solid #e7e5e4', overflowX: 'auto' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem', flexWrap: 'wrap', gap: '0.75rem' }}>
-              <h2 style={{ fontSize: '1.15rem', fontWeight: 700, margin: 0 }}>🥛 Milk Log</h2>
-              <button type="button" onClick={() => setShowGavyamModal(true)} style={{ backgroundColor: '#b45309', color: '#ffffff', fontWeight: 600, fontSize: '0.85rem', padding: '0.5rem 1rem', borderRadius: '8px', border: 'none', cursor: 'pointer' }}>+ Log</button>
+              <div>
+                <h2 style={{ fontSize: '1.15rem', fontWeight: 700, margin: 0 }}>🥛 Daily Doodh Sankalan & Panchgavya Log</h2>
+              </div>
+              <button type="button" onClick={() => setShowGavyamModal(true)} style={{ backgroundColor: '#b45309', color: '#ffffff', fontWeight: 600, fontSize: '0.85rem', padding: '0.5rem 1rem', borderRadius: '8px', border: 'none', cursor: 'pointer' }}>
+                + Log Milk Yield
+              </button>
             </div>
             <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: '0.85rem' }}>
               <thead>
@@ -769,7 +897,9 @@ export default function TrusteeDashboardPage() {
                   <th style={{ padding: '0.6rem' }}>Date</th>
                   <th style={{ padding: '0.6rem' }}>Morning</th>
                   <th style={{ padding: '0.6rem' }}>Evening</th>
+                  <th style={{ padding: '0.6rem' }}>Calves</th>
                   <th style={{ padding: '0.6rem' }}>Total</th>
+                  <th style={{ padding: '0.6rem' }}>Notes</th>
                 </tr>
               </thead>
               <tbody>
@@ -778,7 +908,9 @@ export default function TrusteeDashboardPage() {
                     <td style={{ padding: '0.6rem', fontWeight: 700 }}>{g.log_date}</td>
                     <td style={{ padding: '0.6rem' }}>{g.morning_milk} L</td>
                     <td style={{ padding: '0.6rem' }}>{g.evening_milk} L</td>
+                    <td style={{ padding: '0.6rem', color: '#b45309' }}>{g.calf_consumption} L</td>
                     <td style={{ padding: '0.6rem', fontWeight: 700, color: '#15803d' }}>{Number(g.morning_milk) + Number(g.evening_milk)} L</td>
+                    <td style={{ padding: '0.6rem', color: '#57534e' }}>{g.notes || '—'}</td>
                   </tr>
                 ))}
               </tbody>
@@ -789,13 +921,18 @@ export default function TrusteeDashboardPage() {
         {activeTab === 'inventory' && (
           <div style={{ backgroundColor: '#ffffff', borderRadius: '16px', padding: '1.25rem', border: '1px solid #e7e5e4', overflowX: 'auto' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem', flexWrap: 'wrap', gap: '0.75rem' }}>
-              <h2 style={{ fontSize: '1.15rem', fontWeight: 700, margin: 0 }}>Inventory</h2>
-              <button type="button" onClick={() => setShowItemModal(true)} style={{ backgroundColor: '#b45309', color: '#ffffff', fontWeight: 600, fontSize: '0.85rem', padding: '0.5rem 1rem', borderRadius: '8px', border: 'none', cursor: 'pointer' }}>+ Add Item</button>
+              <div>
+                <h2 style={{ fontSize: '1.15rem', fontWeight: 700, margin: 0 }}>Chara & Shelter Supplies</h2>
+              </div>
+              <button type="button" onClick={() => setShowItemModal(true)} style={{ backgroundColor: '#b45309', color: '#ffffff', fontWeight: 600, fontSize: '0.85rem', padding: '0.5rem 1rem', borderRadius: '8px', border: 'none', cursor: 'pointer' }}>
+                + Add Item
+              </button>
             </div>
             <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: '0.85rem' }}>
               <thead>
                 <tr style={{ borderBottom: '2px solid #e7e5e4', color: '#78716c' }}>
                   <th style={{ padding: '0.6rem' }}>Item</th>
+                  <th style={{ padding: '0.6rem' }}>Category</th>
                   <th style={{ padding: '0.6rem' }}>Stock</th>
                   <th style={{ padding: '0.6rem', textAlign: 'right' }}>Actions</th>
                 </tr>
@@ -804,6 +941,7 @@ export default function TrusteeDashboardPage() {
                 {inventoryList.map(item => (
                   <tr key={item.id} style={{ borderBottom: '1px solid #f5f5f4' }}>
                     <td style={{ padding: '0.6rem', fontWeight: 700 }}>{item.item_name}</td>
+                    <td style={{ padding: '0.6rem' }}>{item.category}</td>
                     <td style={{ padding: '0.6rem', fontWeight: 700, color: '#15803d' }}>{item.quantity} {item.unit}</td>
                     <td style={{ padding: '0.6rem', textAlign: 'right', whiteSpace: 'nowrap' }}>
                       <button onClick={() => { setSelectedItem(item); setLogType('IN'); setShowStockLogModal(true); }} style={{ marginRight: '0.3rem', padding: '0.25rem 0.5rem', fontSize: '0.75rem', backgroundColor: '#f0fdf4', color: '#166534', border: '1px solid #bbf7d0', borderRadius: '4px', cursor: 'pointer' }}>+ IN</button>
@@ -818,27 +956,53 @@ export default function TrusteeDashboardPage() {
 
         {activeTab === 'donations' && (
           <div style={{ backgroundColor: '#ffffff', borderRadius: '16px', padding: '1.25rem', border: '1px solid #e7e5e4', overflowX: 'auto' }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem', flexWrap: 'wrap', gap: '0.75rem' }}>
-              <h2 style={{ fontSize: '1.15rem', fontWeight: 700, margin: 0 }}>Donations (80G)</h2>
-              <button type="button" onClick={() => { setDonorName(''); setDonationAmount(''); setDonorPan(''); setDonationTxnRef(''); setPaymentMode('Cash'); setShowDonationModal(true); }} style={{ backgroundColor: '#15803d', color: '#ffffff', fontWeight: 600, fontSize: '0.85rem', padding: '0.5rem 1rem', borderRadius: '8px', border: 'none', cursor: 'pointer' }}>+ Record</button>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem', flexWrap: 'wrap', gap: '0.5rem' }}>
+              <div>
+                <h2 style={{ fontSize: '1.15rem', fontWeight: 700, margin: 0 }}>Gau Daan & Donations (80G)</h2>
+                <p style={{ margin: '0.15rem 0 0', fontSize: '0.8rem', color: '#78716c' }}>Total: ₹{totalDonations.toLocaleString('en-IN')}</p>
+              </div>
+              <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
+                <button onClick={handleExportDonationsCSV} style={{ backgroundColor: '#1e3a8a', color: '#ffffff', fontWeight: 600, fontSize: '0.8rem', padding: '0.5rem 0.9rem', borderRadius: '8px', border: 'none', cursor: 'pointer' }}>
+                  📥 Export CSV
+                </button>
+                <button type="button" onClick={() => { setEditingDonationId(null); setDonorName(''); setDonationAmount(''); setDonorPan(''); setDonationTxnRef(''); setDonationDate(''); setPaymentMode('Cash'); setShowDonationModal(true); }} style={{ backgroundColor: '#15803d', color: '#ffffff', fontWeight: 600, fontSize: '0.85rem', padding: '0.5rem 1rem', borderRadius: '8px', border: 'none', cursor: 'pointer' }}>
+                  + Record Donation
+                </button>
+              </div>
             </div>
             <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: '0.85rem' }}>
               <thead>
                 <tr style={{ borderBottom: '2px solid #e7e5e4', color: '#78716c' }}>
-                  <th style={{ padding: '0.6rem' }}>Receipt</th>
+                  <th style={{ padding: '0.6rem' }}>Date</th>
+                  <th style={{ padding: '0.6rem' }}>Receipt #</th>
                   <th style={{ padding: '0.6rem' }}>Donor</th>
                   <th style={{ padding: '0.6rem' }}>Amount</th>
-                  <th style={{ padding: '0.6rem', textAlign: 'right' }}>Action</th>
+                  <th style={{ padding: '0.6rem' }}>Mode & Ref</th>
+                  <th style={{ padding: '0.6rem', textAlign: 'right' }}>Actions</th>
                 </tr>
               </thead>
               <tbody>
                 {donationsList.map(d => (
                   <tr key={d.id} style={{ borderBottom: '1px solid #f5f5f4' }}>
+                    <td style={{ padding: '0.6rem', color: '#78716c' }}>{d.donation_date || d.created_at?.split('T')[0] || '—'}</td>
                     <td style={{ padding: '0.6rem', fontWeight: 700, color: '#b45309' }}>{d.receipt_number}</td>
                     <td style={{ padding: '0.6rem', fontWeight: 600 }}>{d.donor_name}</td>
                     <td style={{ padding: '0.6rem', fontWeight: 700 }}>₹{Number(d.amount).toLocaleString('en-IN')}</td>
-                    <td style={{ padding: '0.6rem', textAlign: 'right' }}>
-                      <button onClick={() => setReceiptToPrint(d)} style={{ padding: '0.3rem 0.65rem', fontSize: '0.75rem', backgroundColor: '#f0fdf4', color: '#15803d', border: '1px solid #86efac', borderRadius: '6px', fontWeight: 700, cursor: 'pointer' }}>Print</button>
+                    <td style={{ padding: '0.6rem' }}>{d.payment_mode} {d.transaction_ref ? `(${d.transaction_ref})` : ''}</td>
+                    <td style={{ padding: '0.6rem', textAlign: 'right', whiteSpace: 'nowrap' }}>
+                      <button onClick={() => setReceiptToPrint(d)} style={{ marginRight: '0.3rem', padding: '0.2rem 0.4rem', fontSize: '0.75rem', backgroundColor: '#f0fdf4', color: '#15803d', border: '1px solid #86efac', borderRadius: '4px', fontWeight: 700, cursor: 'pointer' }}>Print</button>
+                      <button onClick={() => {
+                        setEditingDonationId(d.id);
+                        setDonorName(d.donor_name);
+                        setDonationAmount(d.amount);
+                        setPaymentMode(d.payment_mode || 'Cash');
+                        setDonationTxnRef(d.transaction_ref || '');
+                        setDonorPan('');
+                        setDonationDate(d.donation_date || '');
+                        setReceiptToPrint(d);
+                        setShowDonationModal(true);
+                      }} style={{ marginRight: '0.3rem', padding: '0.2rem 0.4rem', fontSize: '0.75rem', border: '1px solid #d6d3d1', borderRadius: '4px', background: '#fff', cursor: 'pointer' }}>Edit</button>
+                      <button onClick={() => handleDeleteDonation(d.id)} style={{ padding: '0.2rem 0.4rem', fontSize: '0.75rem', border: '1px solid #fecaca', borderRadius: '4px', background: '#fef2f2', color: '#b91c1c', cursor: 'pointer' }}>Delete</button>
                     </td>
                   </tr>
                 ))}
@@ -901,25 +1065,31 @@ export default function TrusteeDashboardPage() {
         {activeTab === 'staff' && (
           <div style={{ backgroundColor: '#ffffff', borderRadius: '16px', padding: '1.25rem', border: '1px solid #e7e5e4', overflowX: 'auto' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem', flexWrap: 'wrap', gap: '0.75rem' }}>
-              <h2 style={{ fontSize: '1.15rem', fontWeight: 700, margin: 0 }}>Staff</h2>
-              <button type="button" onClick={() => { setEditingStaffId(null); setStaffName(''); setStaffRole('Gwala / Caretaker'); setStaffSalary(''); setStaffAdvance('0'); setStaffAdvanceNotes(''); setShowStaffModal(true); }} style={{ backgroundColor: '#b45309', color: '#ffffff', fontWeight: 600, fontSize: '0.85rem', padding: '0.5rem 1rem', borderRadius: '8px', border: 'none', cursor: 'pointer' }}>+ Enroll</button>
+              <div>
+                <h2 style={{ fontSize: '1.15rem', fontWeight: 700, margin: 0 }}>👷 Sevadar & Salary Register</h2>
+              </div>
+              <button type="button" onClick={() => { setEditingStaffId(null); setStaffName(''); setStaffRole('Gwala / Caretaker'); setStaffSalary(''); setStaffAdvance('0'); setStaffAdvanceNotes(''); setShowStaffModal(true); }} style={{ backgroundColor: '#b45309', color: '#ffffff', fontWeight: 600, fontSize: '0.85rem', padding: '0.5rem 1rem', borderRadius: '8px', border: 'none', cursor: 'pointer' }}>
+                + Enroll Sevadar
+              </button>
             </div>
             <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: '0.85rem' }}>
               <thead>
                 <tr style={{ borderBottom: '2px solid #e7e5e4', color: '#78716c' }}>
-                  <th style={{ padding: '0.6rem' }}>Name</th>
+                  <th style={{ padding: '0.6rem' }}>Name & Role</th>
                   <th style={{ padding: '0.6rem' }}>Salary</th>
-                  <th style={{ padding: '0.6rem' }}>Advance</th>
+                  <th style={{ padding: '0.6rem' }}>Advance / Upad</th>
+                  <th style={{ padding: '0.6rem' }}>Payable</th>
                   <th style={{ padding: '0.6rem', textAlign: 'right' }}>Actions</th>
                 </tr>
               </thead>
               <tbody>
                 {staffList.map(s => (
                   <tr key={s.id} style={{ borderBottom: '1px solid #f5f5f4' }}>
-                    <td style={{ padding: '0.6rem', fontWeight: 700 }}>{s.full_name} <span style={{ display: 'block', fontSize: '0.7rem', color: '#78716c' }}>{s.role}</span></td>
+                    <td style={{ padding: '0.6rem', fontWeight: 700 }}>{s.full_name} <span style={{ display: 'block', fontSize: '0.75rem', color: '#78716c', fontWeight: 400 }}>{s.role}</span></td>
                     <td style={{ padding: '0.6rem' }}>₹{Number(s.monthly_salary).toLocaleString('en-IN')}</td>
                     <td style={{ padding: '0.6rem', color: '#c2410c' }}>₹{Number(s.advance_taken || 0).toLocaleString('en-IN')}</td>
-                    <td style={{ padding: '0.6rem', textAlign: 'right' }}>
+                    <td style={{ padding: '0.6rem', color: '#15803d', fontWeight: 700 }}>₹{(Number(s.monthly_salary) - Number(s.advance_taken || 0)).toLocaleString('en-IN')}</td>
+                    <td style={{ padding: '0.6rem', textAlign: 'right', whiteSpace: 'nowrap' }}>
                       <button onClick={() => { setEditingStaffId(s.id); setStaffName(s.full_name); setStaffRole(s.role); setStaffSalary(s.monthly_salary); setStaffAdvance(s.advance_taken || '0'); setStaffAdvanceNotes(s.advance_notes || ''); setShowStaffModal(true); }} style={{ marginRight: '0.3rem', padding: '0.25rem 0.5rem', fontSize: '0.75rem', border: '1px solid #d6d3d1', borderRadius: '4px', background: '#fff', cursor: 'pointer' }}>Edit</button>
                       <button onClick={() => handleDeleteStaff(s.id)} style={{ padding: '0.25rem 0.5rem', fontSize: '0.75rem', border: '1px solid #fecaca', borderRadius: '4px', background: '#fef2f2', color: '#b91c1c', cursor: 'pointer' }}>Delete</button>
                     </td>
@@ -933,13 +1103,19 @@ export default function TrusteeDashboardPage() {
         {activeTab === 'docs' && (
           <div style={{ backgroundColor: '#ffffff', borderRadius: '16px', padding: '1.25rem', border: '1px solid #e7e5e4', overflowX: 'auto' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem', flexWrap: 'wrap', gap: '0.75rem' }}>
-              <h2 style={{ fontSize: '1.15rem', fontWeight: 700, margin: 0 }}>Documents</h2>
-              <button type="button" onClick={() => setShowDocModal(true)} style={{ backgroundColor: '#b45309', color: '#ffffff', fontWeight: 600, fontSize: '0.85rem', padding: '0.5rem 1rem', borderRadius: '8px', border: 'none', cursor: 'pointer' }}>+ Add</button>
+              <div>
+                <h2 style={{ fontSize: '1.15rem', fontWeight: 700, margin: 0 }}>📁 Trust Compliance Document Locker</h2>
+              </div>
+              <button type="button" onClick={() => { setDocTitle(''); setDocExpiry(''); setDocUrl(''); setShowDocModal(true); }} style={{ backgroundColor: '#b45309', color: '#ffffff', fontWeight: 600, fontSize: '0.85rem', padding: '0.5rem 1rem', borderRadius: '8px', border: 'none', cursor: 'pointer' }}>
+                + Add Document
+              </button>
             </div>
             <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: '0.85rem' }}>
               <thead>
                 <tr style={{ borderBottom: '2px solid #e7e5e4', color: '#78716c' }}>
                   <th style={{ padding: '0.6rem' }}>Title</th>
+                  <th style={{ padding: '0.6rem' }}>Category</th>
+                  <th style={{ padding: '0.6rem' }}>Expiry</th>
                   <th style={{ padding: '0.6rem', textAlign: 'right' }}>Link</th>
                 </tr>
               </thead>
@@ -947,6 +1123,8 @@ export default function TrusteeDashboardPage() {
                 {docsList.map(doc => (
                   <tr key={doc.id} style={{ borderBottom: '1px solid #f5f5f4' }}>
                     <td style={{ padding: '0.6rem', fontWeight: 700 }}>{doc.doc_title}</td>
+                    <td style={{ padding: '0.6rem' }}>{doc.category}</td>
+                    <td style={{ padding: '0.6rem' }}>{doc.expiry_date || 'Lifetime'}</td>
                     <td style={{ padding: '0.6rem', textAlign: 'right' }}>
                       {doc.file_url ? <a href={doc.file_url} target="_blank" rel="noreferrer" style={{ color: '#1e3a8a', fontWeight: 700 }}>Open ↗</a> : '—'}
                     </td>
@@ -984,19 +1162,58 @@ export default function TrusteeDashboardPage() {
             </div>
           </div>
         )}
+
+        {activeTab === 'users' && (
+          <div style={{ backgroundColor: '#ffffff', borderRadius: '16px', padding: '1.5rem', border: '1px solid #e7e5e4', overflowX: 'auto' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.25rem', flexWrap: 'wrap', gap: '0.75rem' }}>
+              <h2 style={{ fontSize: '1.15rem', fontWeight: 700, margin: 0, color: '#1e3a8a' }}>👥 Trustee & User Management</h2>
+              <button type="button" onClick={() => setShowUserModal(true)} style={{ backgroundColor: '#1e3a8a', color: '#fff', border: 'none', padding: '0.5rem 1rem', borderRadius: '8px', fontSize: '0.85rem', fontWeight: 700, cursor: 'pointer' }}>
+                + Add Trustee
+              </button>
+            </div>
+            <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: '0.85rem' }}>
+              <thead>
+                <tr style={{ borderBottom: '2px solid #e7e5e4', color: '#78716c' }}>
+                  <th style={{ padding: '0.6rem' }}>User ID</th>
+                  <th style={{ padding: '0.6rem' }}>Name</th>
+                  <th style={{ padding: '0.6rem' }}>Role</th>
+                  <th style={{ padding: '0.6rem', textAlign: 'right' }}>Actions</th>
+                </tr>
+              </thead>
+              <tbody>
+                {userList.map(u => (
+                  <tr key={u.id} style={{ borderBottom: '1px solid #f5f5f4' }}>
+                    <td style={{ padding: '0.6rem', fontWeight: 700, color: '#b45309' }}>{u.trustee_id}</td>
+                    <td style={{ padding: '0.6rem', fontWeight: 600 }}>{u.full_name}</td>
+                    <td style={{ padding: '0.6rem' }}>{u.role}</td>
+                    <td style={{ padding: '0.6rem', textAlign: 'right', whiteSpace: 'nowrap' }}>
+                      <button onClick={() => handleOpenEditUser(u)} style={{ marginRight: '0.3rem', padding: '0.25rem 0.5rem', fontSize: '0.75rem', border: '1px solid #d6d3d1', borderRadius: '4px', background: '#fff', cursor: 'pointer' }}>Edit</button>
+                      <button onClick={() => { setSelectedUserToEdit(u); setResetPwInput(''); setShowResetPwModal(true); }} style={{ padding: '0.25rem 0.5rem', fontSize: '0.75rem', border: '1px solid #fed7aa', borderRadius: '4px', background: '#fff7ed', color: '#c2410c', cursor: 'pointer' }}>Reset PW</button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
       </div>
 
       {/* MODALS */}
       {showAnimalModal && (
         <div style={{ position: 'fixed', inset: 0, backgroundColor: 'rgba(0,0,0,0.5)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '1rem', zIndex: 110 }}>
           <div style={{ backgroundColor: '#ffffff', borderRadius: '16px', maxWidth: '480px', width: '100%', padding: '1.5rem' }}>
-            <h3 style={{ fontSize: '1.2rem', fontWeight: 700, margin: '0 0 1rem 0' }}>Enroll Animal</h3>
+            <h3 style={{ fontSize: '1.2rem', fontWeight: 700, margin: '0 0 1rem 0' }}>{editingAnimalId ? 'Edit Animal & Sponsorship' : 'Enroll Animal'}</h3>
             <form onSubmit={handleSaveAnimal} style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
               <input required value={tagNumber} onChange={e => setTagNumber(e.target.value)} placeholder="Tag ID *" style={{ padding: '0.55rem', borderRadius: '6px', border: '1px solid #d6d3d1' }} />
               <input required value={name} onChange={e => setName(e.target.value)} placeholder="Name *" style={{ padding: '0.55rem', borderRadius: '6px', border: '1px solid #d6d3d1' }} />
               <input required value={gender} onChange={e => setGender(e.target.value)} placeholder="Category *" style={{ padding: '0.55rem', borderRadius: '6px', border: '1px solid #d6d3d1' }} />
               <input required value={locationShed} onChange={e => setLocationShed(e.target.value)} placeholder="Shed *" style={{ padding: '0.55rem', borderRadius: '6px', border: '1px solid #d6d3d1' }} />
-              <input value={sponsorName} onChange={e => setSponsorName(e.target.value)} placeholder="Sponsor Name" style={{ padding: '0.55rem', borderRadius: '6px', border: '1px solid #d6d3d1' }} />
+              <input value={sponsorName} onChange={e => setSponsorName(e.target.value)} placeholder="Gau-Dattak Sponsor Name (Optional)" style={{ padding: '0.55rem', borderRadius: '6px', border: '1px solid #d6d3d1' }} />
+              <select value={healthStatus} onChange={e => setHealthStatus(e.target.value)} style={{ padding: '0.55rem', borderRadius: '6px', border: '1px solid #d6d3d1' }}>
+                <option value="Healthy">Healthy</option>
+                <option value="Under Treatment">Under Treatment</option>
+                <option value="Critical">Critical</option>
+              </select>
               <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.5rem', marginTop: '0.5rem' }}>
                 <button type="button" onClick={() => setShowAnimalModal(false)} style={{ padding: '0.5rem 1rem', borderRadius: '6px', border: '1px solid #d6d3d1', backgroundColor: '#fff' }}>Cancel</button>
                 <button type="submit" style={{ padding: '0.5rem 1.2rem', borderRadius: '6px', border: 'none', backgroundColor: '#b45309', color: '#fff', fontWeight: 600 }}>Save</button>
@@ -1012,8 +1229,8 @@ export default function TrusteeDashboardPage() {
             <h3 style={{ fontSize: '1.2rem', fontWeight: 700, margin: '0 0 1rem 0' }}>Log Treatment</h3>
             <form onSubmit={handleSaveMedical} style={{ display: 'flex', flexDirection: 'column', gap: '0.85rem' }}>
               <select required value={medCattleId} onChange={e => setMedCattleId(e.target.value)} style={{ padding: '0.55rem', borderRadius: '6px', border: '1px solid #d6d3d1' }}>
-                <option value="">-- Select Animal --</option>
-                {cattleList.map(c => <option key={c.id} value={c.id}>{c.tag_number} - {c.name}</option>)}
+                <option value="">-- Select Sick Animal --</option>
+                {sickCattleList.map(c => <option key={c.id} value={c.id}>{c.tag_number} - {c.name} ({c.health_status})</option>)}
               </select>
               <input required value={condition} onChange={e => setCondition(e.target.value)} placeholder="Diagnosis *" style={{ padding: '0.55rem', borderRadius: '6px', border: '1px solid #d6d3d1' }} />
               <input value={treatmentDetails} onChange={e => setTreatmentDetails(e.target.value)} placeholder="Medicines" style={{ padding: '0.55rem', borderRadius: '6px', border: '1px solid #d6d3d1' }} />
@@ -1034,12 +1251,14 @@ export default function TrusteeDashboardPage() {
               <input required value={vacCattleTag} onChange={e => setVacCattleTag(e.target.value)} placeholder="Animal Tag ID (or ALL) *" style={{ padding: '0.55rem', borderRadius: '6px', border: '1px solid #d6d3d1' }} />
               <select value={vaccineType} onChange={e => setVaccineType(e.target.value)} style={{ padding: '0.55rem', borderRadius: '6px', border: '1px solid #d6d3d1' }}>
                 <option value="FMD (Foot & Mouth)">FMD (Foot & Mouth)</option>
-                <option value="Deworming">Deworming</option>
+                <option value="Deworming (3-Month Dose)">Deworming (3-Month Dose)</option>
                 <option value="Anti-Rabies">Anti-Rabies</option>
-                <option value="Other (Manual)">Other (Manual)</option>
+                <option value="Tetanus">Tetanus</option>
+                <option value="HS / BQ Vaccine">HS / BQ Vaccine</option>
+                <option value="Other (Manual)">Other (Manual Type)</option>
               </select>
               {vaccineType === 'Other (Manual)' && (
-                <input required value={customVaccine} onChange={e => setCustomVaccine(e.target.value)} placeholder="Custom Vaccine Name *" style={{ padding: '0.55rem', borderRadius: '6px', border: '1px solid #d6d3d1' }} />
+                <input required value={customVaccine} onChange={e => setCustomVaccine(e.target.value)} placeholder="Type Custom Vaccine Name *" style={{ padding: '0.55rem', borderRadius: '6px', border: '1px solid #d6d3d1' }} />
               )}
               <input type="date" required value={vacDueDate} onChange={e => setVacDueDate(e.target.value)} style={{ padding: '0.55rem', borderRadius: '6px', border: '1px solid #d6d3d1' }} />
               <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.5rem' }}>
@@ -1076,9 +1295,11 @@ export default function TrusteeDashboardPage() {
               <input required value={newItemName} onChange={e => setNewItemName(e.target.value)} placeholder="Item Name *" style={{ padding: '0.55rem', borderRadius: '6px', border: '1px solid #d6d3d1' }} />
               <select value={newItemUnit} onChange={e => setNewItemUnit(e.target.value)} style={{ padding: '0.55rem', borderRadius: '6px', border: '1px solid #d6d3d1' }}>
                 <option value="Kg">Kg</option>
-                <option value="Bag">Bag</option>
+                <option value="Gram">Gram</option>
+                <option value="Bori / Bag">Bori / Bag</option>
                 <option value="Packet">Packet</option>
                 <option value="Litre">Litre</option>
+                <option value="Pcs">Pcs</option>
               </select>
               <input type="number" step="any" value={newItemQty} onChange={e => setNewItemQty(e.target.value)} placeholder="Quantity" style={{ padding: '0.55rem', borderRadius: '6px', border: '1px solid #d6d3d1' }} />
               <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.5rem' }}>
@@ -1107,9 +1328,13 @@ export default function TrusteeDashboardPage() {
 
       {showDonationModal && (
         <div style={{ position: 'fixed', inset: 0, backgroundColor: 'rgba(0,0,0,0.5)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '1rem', zIndex: 110 }}>
-          <div style={{ backgroundColor: '#ffffff', borderRadius: '16px', maxWidth: '480px', width: '100%', padding: '1.5rem' }}>
-            <h3 style={{ fontSize: '1.2rem', fontWeight: 700, margin: '0 0 0.5rem 0', color: '#15803d' }}>🙏 Record Donation</h3>
+          <div style={{ backgroundColor: '#ffffff', borderRadius: '16px', maxWidth: '480px', width: '100%', padding: '1.5rem', maxHeight: '90vh', overflowY: 'auto' }}>
+            <h3 style={{ fontSize: '1.2rem', fontWeight: 700, margin: '0 0 1rem 0', color: '#15803d' }}>{editingDonationId ? 'Edit Donation' : 'Record Donation'}</h3>
             <form onSubmit={handleSaveDonation} style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
+              <div>
+                <label style={{ fontSize: '0.75rem', fontWeight: 700, color: '#57534e' }}>Date *</label>
+                <input type="date" required value={donationDate} onChange={e => setDonationDate(e.target.value)} style={{ width: '100%', padding: '0.55rem', borderRadius: '6px', border: '1px solid #d6d3d1', boxSizing: 'border-box' }} />
+              </div>
               <input required value={donorName} onChange={e => setDonorName(e.target.value)} placeholder="Donor Name *" style={{ padding: '0.55rem', borderRadius: '6px', border: '1px solid #d6d3d1' }} />
               <input value={donorPan} onChange={e => setDonorPan(e.target.value)} placeholder="PAN Number (For 80G)" style={{ padding: '0.55rem', borderRadius: '6px', border: '1px solid #d6d3d1', textTransform: 'uppercase' }} />
               <input type="number" required value={donationAmount} onChange={e => setDonationAmount(e.target.value)} placeholder="Amount (₹) *" style={{ padding: '0.55rem', borderRadius: '6px', border: '1px solid #d6d3d1' }} />
@@ -1117,11 +1342,12 @@ export default function TrusteeDashboardPage() {
                 <option value="Cash">Cash</option>
                 <option value="UPI">UPI</option>
                 <option value="Card">Card</option>
+                <option value="Cheque">Cheque</option>
               </select>
               {paymentMode !== 'Cash' && (
-                <input required value={donationTxnRef} onChange={e => setDonationTxnRef(e.target.value)} placeholder="Transaction Reference *" style={{ padding: '0.55rem', borderRadius: '6px', border: '1px solid #d6d3d1' }} />
+                <input required value={donationTxnRef} onChange={e => setDonationTxnRef(e.target.value)} placeholder="Transaction / Reference Number *" style={{ padding: '0.55rem', borderRadius: '6px', border: '1px solid #d6d3d1' }} />
               )}
-              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.5rem' }}>
+              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.5rem', marginTop: '0.5rem' }}>
                 <button type="button" onClick={() => setShowDonationModal(false)} style={{ padding: '0.5rem 1rem', borderRadius: '6px', border: '1px solid #d6d3d1', backgroundColor: '#fff' }}>Cancel</button>
                 <button type="submit" style={{ padding: '0.5rem 1.2rem', borderRadius: '6px', border: 'none', backgroundColor: '#15803d', color: '#fff', fontWeight: 600 }}>Save</button>
               </div>
@@ -1178,7 +1404,8 @@ export default function TrusteeDashboardPage() {
               <input required value={staffName} onChange={e => setStaffName(e.target.value)} placeholder="Name *" style={{ padding: '0.55rem', borderRadius: '6px', border: '1px solid #d6d3d1' }} />
               <input value={staffRole} onChange={e => setStaffRole(e.target.value)} placeholder="Role (Gwala / Caretaker)" style={{ padding: '0.55rem', borderRadius: '6px', border: '1px solid #d6d3d1' }} />
               <input type="number" required value={staffSalary} onChange={e => setStaffSalary(e.target.value)} placeholder="Monthly Salary (₹) *" style={{ padding: '0.55rem', borderRadius: '6px', border: '1px solid #d6d3d1' }} />
-              <input type="number" value={staffAdvance} onChange={e => setStaffAdvance(e.target.value)} placeholder="Advance / Upad (₹)" style={{ padding: '0.55rem', borderRadius: '6px', border: '1px solid #d6d3d1' }} />
+              <input type="number" value={staffAdvance} onChange={e => setStaffAdvance(e.target.value)} placeholder="Total Advance / Upad (₹)" style={{ padding: '0.55rem', borderRadius: '6px', border: '1px solid #d6d3d1' }} />
+              <textarea value={staffAdvanceNotes} onChange={e => setStaffAdvanceNotes(e.target.value)} placeholder="Upad History Notes" style={{ padding: '0.55rem', borderRadius: '6px', border: '1px solid #d6d3d1', minHeight: '60px' }} />
               <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.5rem' }}>
                 <button type="button" onClick={() => setShowStaffModal(false)} style={{ padding: '0.5rem 1rem', borderRadius: '6px', border: '1px solid #d6d3d1', backgroundColor: '#fff' }}>Cancel</button>
                 <button type="submit" style={{ padding: '0.5rem 1.2rem', borderRadius: '6px', border: 'none', backgroundColor: '#b45309', color: '#fff', fontWeight: 600 }}>Save</button>
@@ -1195,10 +1422,57 @@ export default function TrusteeDashboardPage() {
             <form onSubmit={handleSaveDoc} style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
               <input required value={docTitle} onChange={e => setDocTitle(e.target.value)} placeholder="Document Title *" style={{ padding: '0.55rem', borderRadius: '6px', border: '1px solid #d6d3d1' }} />
               <input type="date" value={docExpiry} onChange={e => setDocExpiry(e.target.value)} placeholder="Expiry Date" style={{ padding: '0.55rem', borderRadius: '6px', border: '1px solid #d6d3d1' }} />
-              <input value={docUrl} onChange={e => setDocUrl(e.target.value)} placeholder="Document Link / URL" style={{ padding: '0.55rem', borderRadius: '6px', border: '1px solid #d6d3d1' }} />
+              <input value={docUrl} onChange={e => setDocUrl(e.target.value)} placeholder="Google Drive Link" style={{ padding: '0.55rem', borderRadius: '6px', border: '1px solid #d6d3d1' }} />
               <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.5rem' }}>
                 <button type="button" onClick={() => setShowDocModal(false)} style={{ padding: '0.5rem 1rem', borderRadius: '6px', border: '1px solid #d6d3d1', backgroundColor: '#fff' }}>Cancel</button>
                 <button type="submit" style={{ padding: '0.5rem 1.2rem', borderRadius: '6px', border: 'none', backgroundColor: '#b45309', color: '#fff', fontWeight: 600 }}>Save</button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {showUserModal && (
+        <div style={{ position: 'fixed', inset: 0, backgroundColor: 'rgba(0,0,0,0.5)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '1rem', zIndex: 120 }}>
+          <div style={{ backgroundColor: '#ffffff', borderRadius: '16px', maxWidth: '460px', width: '100%', padding: '1.5rem' }}>
+            <h3 style={{ fontSize: '1.15rem', fontWeight: 700, margin: '0 0 1rem 0' }}>Add Trustee</h3>
+            <form onSubmit={handleCreateUser} style={{ display: 'flex', flexDirection: 'column', gap: '0.85rem' }}>
+              <input required value={newUserName} onChange={e => setNewUserName(e.target.value)} placeholder="Full Name *" style={{ padding: '0.55rem', borderRadius: '6px', border: '1px solid #d6d3d1' }} />
+              <input required value={newUserId} onChange={e => setNewUserId(e.target.value)} placeholder="User ID *" style={{ padding: '0.55rem', borderRadius: '6px', border: '1px solid #d6d3d1' }} />
+              <input type="password" required value={newUserPassword} onChange={e => setNewUserPassword(e.target.value)} placeholder="Password *" style={{ padding: '0.55rem', borderRadius: '6px', border: '1px solid #d6d3d1' }} />
+              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.5rem' }}>
+                <button type="button" onClick={() => setShowUserModal(false)} style={{ padding: '0.5rem 1rem', borderRadius: '6px', border: '1px solid #d6d3d1', backgroundColor: '#fff' }}>Cancel</button>
+                <button type="submit" style={{ padding: '0.5rem 1.2rem', borderRadius: '6px', border: 'none', backgroundColor: '#1e3a8a', color: '#fff', fontWeight: 700 }}>Create</button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {showEditUserModal && selectedUserToEdit && (
+        <div style={{ position: 'fixed', inset: 0, backgroundColor: 'rgba(0,0,0,0.5)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '1rem', zIndex: 120 }}>
+          <div style={{ backgroundColor: '#ffffff', borderRadius: '16px', maxWidth: '460px', width: '100%', padding: '1.5rem' }}>
+            <h3 style={{ fontSize: '1.15rem', fontWeight: 700, margin: '0 0 1rem 0' }}>Edit Trustee</h3>
+            <form onSubmit={handleSaveEditUser} style={{ display: 'flex', flexDirection: 'column', gap: '0.85rem' }}>
+              <input required value={editUserName} onChange={e => setEditUserName(e.target.value)} placeholder="Full Name *" style={{ padding: '0.55rem', borderRadius: '6px', border: '1px solid #d6d3d1' }} />
+              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.5rem' }}>
+                <button type="button" onClick={() => setShowEditUserModal(false)} style={{ padding: '0.5rem 1rem', borderRadius: '6px', border: '1px solid #d6d3d1', backgroundColor: '#fff' }}>Cancel</button>
+                <button type="submit" style={{ padding: '0.5rem 1.2rem', borderRadius: '6px', border: 'none', backgroundColor: '#1e3a8a', color: '#fff', fontWeight: 700 }}>Update</button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {showResetPwModal && selectedUserToEdit && (
+        <div style={{ position: 'fixed', inset: 0, backgroundColor: 'rgba(0,0,0,0.5)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '1rem', zIndex: 120 }}>
+          <div style={{ backgroundColor: '#ffffff', borderRadius: '16px', maxWidth: '420px', width: '100%', padding: '1.5rem' }}>
+            <h3 style={{ fontSize: '1.15rem', fontWeight: 700, margin: '0 0 1rem 0' }}>Reset Password</h3>
+            <form onSubmit={handleSaveResetPassword} style={{ display: 'flex', flexDirection: 'column', gap: '0.85rem' }}>
+              <input type="password" required value={resetPwInput} onChange={e => setResetPwInput(e.target.value)} placeholder="New Password *" style={{ padding: '0.55rem', borderRadius: '6px', border: '1px solid #d6d3d1' }} />
+              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.5rem' }}>
+                <button type="button" onClick={() => setShowResetPwModal(false)} style={{ padding: '0.5rem 1rem', borderRadius: '6px', border: '1px solid #d6d3d1', backgroundColor: '#fff' }}>Cancel</button>
+                <button type="submit" style={{ padding: '0.5rem 1.2rem', borderRadius: '6px', border: 'none', backgroundColor: '#c2410c', color: '#fff', fontWeight: 700 }}>Reset</button>
               </div>
             </form>
           </div>
