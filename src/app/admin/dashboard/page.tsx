@@ -175,10 +175,10 @@ export default function AdminDashboardPage() {
     const { data: invLogs } = await supabase.from('inventory_logs').select('*, inventory(item_name, unit)').order('logged_at', { ascending: false }).limit(25);
     setInventoryLogs(invLogs || []);
 
-    const { data: dons } = await supabase.from('donations').select('*').order('donation_date', { ascending: false });
+    const { data: dons } = await supabase.from('donations').select('*').order('created_at', { ascending: false });
     setDonationsList(dons || []);
 
-    const { data: exps } = await supabase.from('expenses').select('*').order('expense_date', { ascending: false });
+    const { data: exps } = await supabase.from('expenses').select('*').order('created_at', { ascending: false });
     setExpensesList(exps || []);
 
     const { data: stf } = await supabase.from('sevadars').select('*').order('created_at', { ascending: false });
@@ -380,7 +380,7 @@ export default function AdminDashboardPage() {
 
     const receipt = `MJGST-2026-${Math.floor(1000 + Math.random() * 9000)}`;
 
-    await supabase.from('donations').insert([{
+    const { error } = await supabase.from('donations').insert([{
       donor_name: donorName.trim(),
       amount: amt,
       payment_mode: paymentMode,
@@ -389,13 +389,17 @@ export default function AdminDashboardPage() {
       purpose: `General Gau Seva | PAN: ${donorPan ? donorPan.toUpperCase() : 'N/A'} (12A & 80G Certified)`,
     }]);
 
-    setShowDonationModal(false);
-    setDonorName('');
-    setDonationAmount('');
-    setDonationTxnRef('');
-    setDonorPan('');
-    setPaymentMode('Cash');
-    await loadAdminData();
+    if (error) {
+      alert('Error saving donation: ' + error.message);
+    } else {
+      setShowDonationModal(false);
+      setDonorName('');
+      setDonationAmount('');
+      setDonationTxnRef('');
+      setDonorPan('');
+      setPaymentMode('Cash');
+      await loadAdminData(); // 👈 Fixed: Reload admin data after saving donation
+    }
     setSubmitting(false);
   }
 
@@ -704,7 +708,6 @@ export default function AdminDashboardPage() {
               </button>
             </div>
 
-            {/* --- DESKTOP TABLE VIEW --- */}
             <div className="hidden md:block overflow-x-auto">
               <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: '0.85rem' }}>
                 <thead>
@@ -746,7 +749,6 @@ export default function AdminDashboardPage() {
               </table>
             </div>
 
-            {/* --- MOBILE CARD VIEW --- */}
             <div className="block md:hidden" style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem', marginTop: '0.5rem' }}>
               {cattleList.map(item => (
                 <div key={item.id} style={{ backgroundColor: '#fafaf9', border: '1px solid #e7e5e4', borderRadius: '12px', padding: '1rem', display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
@@ -772,7 +774,6 @@ export default function AdminDashboardPage() {
           </div>
         )}
 
-        {/* Other tabs remain fully functional */}
         {activeTab === 'medical' && (
           <div style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
             <div style={{ backgroundColor: '#ffffff', borderRadius: '16px', padding: '1.25rem', border: '1px solid #e7e5e4', overflowX: 'auto' }}>

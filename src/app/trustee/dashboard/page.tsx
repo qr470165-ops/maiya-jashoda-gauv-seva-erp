@@ -134,10 +134,10 @@ export default function TrusteeDashboardPage() {
     const { data: inv } = await supabase.from('inventory').select('*').order('item_name', { ascending: true });
     setInventoryList(inv || []);
 
-    const { data: dons } = await supabase.from('donations').select('*').order('donation_date', { ascending: false });
+    const { data: dons } = await supabase.from('donations').select('*').order('created_at', { ascending: false });
     setDonationsList(dons || []);
 
-    const { data: exps } = await supabase.from('expenses').select('*').order('expense_date', { ascending: false });
+    const { data: exps } = await supabase.from('expenses').select('*').order('created_at', { ascending: false });
     setExpensesList(exps || []);
 
     const { data: stf } = await supabase.from('sevadars').select('*').order('created_at', { ascending: false });
@@ -339,7 +339,7 @@ export default function TrusteeDashboardPage() {
 
     const receipt = `MJGST-2026-${Math.floor(1000 + Math.random() * 9000)}`;
 
-    await supabase.from('donations').insert([{
+    const { error } = await supabase.from('donations').insert([{
       donor_name: donorName.trim(),
       amount: amt,
       payment_mode: paymentMode,
@@ -348,13 +348,17 @@ export default function TrusteeDashboardPage() {
       purpose: `General Gau Seva | PAN: ${donorPan ? donorPan.toUpperCase() : 'N/A'} (12A & 80G Certified)`,
     }]);
 
-    setShowDonationModal(false);
-    setDonorName('');
-    setDonationAmount('');
-    setDonationTxnRef('');
-    setDonorPan('');
-    setPaymentMode('Cash');
-    await loadTrusteeData();
+    if (error) {
+      alert('Error saving donation: ' + error.message);
+    } else {
+      setShowDonationModal(false);
+      setDonorName('');
+      setDonationAmount('');
+      setDonationTxnRef('');
+      setDonorPan('');
+      setPaymentMode('Cash');
+      await loadTrusteeData(); // 👈 Fixed: Data reload added here
+    }
     setSubmitting(false);
   }
 
