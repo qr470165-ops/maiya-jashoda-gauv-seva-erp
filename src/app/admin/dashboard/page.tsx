@@ -76,6 +76,7 @@ export default function AdminDashboardPage() {
   const [expenseCategory, setExpenseCategory] = useState('Fodder & Feed');
   const [expenseAmount, setExpenseAmount] = useState('');
   const [expensePaymentMode, setExpensePaymentMode] = useState('Cash (Trust Bank)');
+  const [expenseContributor, setExpenseContributor] = useState('');
   const [expenseTxnRef, setExpenseTxnRef] = useState('');
   const [expensePaidTo, setExpensePaidTo] = useState('');
   const [expenseBillNo, setExpenseBillNo] = useState('');
@@ -444,11 +445,15 @@ export default function AdminDashboardPage() {
     if (!expenseTitle || isNaN(amt) || amt <= 0) return;
     setSubmitting(true);
 
+    const finalMode = expensePaymentMode === 'Personal Funds / Trustee (Mataji)' 
+      ? `Personal Funds (${expenseContributor.trim() || 'Mataji'})` 
+      : expensePaymentMode;
+
     const payload: any = {
       title: expenseTitle.trim(),
       category: expenseCategory,
       amount: amt,
-      payment_mode: expensePaymentMode,
+      payment_mode: finalMode,
       transaction_ref: expensePaymentMode !== 'Cash (Trust Bank)' && expensePaymentMode !== 'Personal Funds / Trustee (Mataji)' ? expenseTxnRef.trim() : null,
       paid_to: expensePaidTo.trim(),
       bill_number: expenseBillNo.trim() || null,
@@ -473,6 +478,7 @@ export default function AdminDashboardPage() {
       setExpenseAmount('');
       setExpenseCategory('Fodder & Feed');
       setExpenseDate('');
+      setExpenseContributor('');
       setExpenseTxnRef('');
       setExpensePaidTo('');
       setExpenseBillNo('');
@@ -634,7 +640,7 @@ export default function AdminDashboardPage() {
   const totalDonations = donationsList.reduce((s, d) => s + Number(d.amount || 0), 0);
   const totalExpenses = expensesList.reduce((s, e) => s + Number(e.amount || 0), 0);
   
-  const personalExpenses = expensesList.filter(e => e.payment_mode === 'Personal Funds / Trustee (Mataji)').reduce((s, e) => s + Number(e.amount || 0), 0);
+  const personalExpenses = expensesList.filter(e => e.payment_mode?.includes('Personal Funds')).reduce((s, e) => s + Number(e.amount || 0), 0);
   const bankExpenses = totalExpenses - personalExpenses;
   const trustBankBalance = totalDonations - bankExpenses;
 
@@ -1023,9 +1029,9 @@ export default function AdminDashboardPage() {
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem', flexWrap: 'wrap', gap: '0.75rem' }}>
               <div>
                 <h2 style={{ fontSize: '1.15rem', fontWeight: 700, margin: 0 }}>Trust Monthly Expenses</h2>
-                <p style={{ margin: '0.15rem 0 0', fontSize: '0.85rem', color: '#15803d', fontWeight: 700 }}>Trust Bank Balance: ₹{(totalDonations - (totalExpenses - expensesList.filter(e => e.payment_mode === 'Personal Funds / Trustee (Mataji)').reduce((s, e) => s + Number(e.amount || 0), 0))).toLocaleString('en-IN')} | Personal Funds Spent: ₹{expensesList.filter(e => e.payment_mode === 'Personal Funds / Trustee (Mataji)').reduce((s, e) => s + Number(e.amount || 0), 0).toLocaleString('en-IN')}</p>
+                <p style={{ margin: '0.15rem 0 0', fontSize: '0.85rem', color: '#15803d', fontWeight: 700 }}>Trust Bank Balance: ₹{trustBankBalance.toLocaleString('en-IN')} | Personal Funds Spent (Mataji/Trustee): ₹{personalExpenses.toLocaleString('en-IN')}</p>
               </div>
-              <button type="button" onClick={() => { setEditingExpenseId(null); setExpenseTitle(''); setExpenseAmount(''); setExpenseCategory('Fodder & Feed'); setExpenseDate(''); setExpensePaymentMode('Cash (Trust Bank)'); setExpenseTxnRef(''); setShowExpenseModal(true); }} style={{ backgroundColor: '#c2410c', color: '#ffffff', fontWeight: 600, fontSize: '0.85rem', padding: '0.5rem 1rem', borderRadius: '8px', border: 'none', cursor: 'pointer' }}>
+              <button type="button" onClick={() => { setEditingExpenseId(null); setExpenseTitle(''); setExpenseAmount(''); setExpenseCategory('Fodder & Feed'); setExpenseDate(''); setExpensePaymentMode('Cash (Trust Bank)'); setExpenseContributor(''); setExpenseTxnRef(''); setShowExpenseModal(true); }} style={{ backgroundColor: '#c2410c', color: '#ffffff', fontWeight: 600, fontSize: '0.85rem', padding: '0.5rem 1rem', borderRadius: '8px', border: 'none', cursor: 'pointer' }}>
                 + Record Expense
               </button>
             </div>
@@ -1050,7 +1056,7 @@ export default function AdminDashboardPage() {
                     <td style={{ padding: '0.6rem' }}>{exp.category}</td>
                     <td style={{ padding: '0.6rem', fontWeight: 700, color: '#b91c1c' }}>₹{Number(exp.amount).toLocaleString('en-IN')}</td>
                     <td style={{ padding: '0.6rem' }}>
-                      <span style={{ padding: '0.15rem 0.45rem', borderRadius: '4px', fontSize: '0.75rem', fontWeight: 600, backgroundColor: exp.payment_mode === 'Personal Funds / Trustee (Mataji)' ? '#fef3c7' : '#f0fdf4', color: exp.payment_mode === 'Personal Funds / Trustee (Mataji)' ? '#92400e' : '#15803d' }}>
+                      <span style={{ padding: '0.15rem 0.45rem', borderRadius: '4px', fontSize: '0.75rem', fontWeight: 600, backgroundColor: exp.payment_mode?.includes('Personal Funds') ? '#fef3c7' : '#f0fdf4', color: exp.payment_mode?.includes('Personal Funds') ? '#92400e' : '#15803d' }}>
                         {exp.payment_mode || 'Cash'}
                       </span>
                     </td>
@@ -1060,7 +1066,8 @@ export default function AdminDashboardPage() {
                         setExpenseTitle(exp.title);
                         setExpenseCategory(exp.category || 'Fodder & Feed');
                         setExpenseAmount(exp.amount);
-                        setExpensePaymentMode(exp.payment_mode || 'Cash (Trust Bank)');
+                        setExpensePaymentMode(exp.payment_mode?.startsWith('Personal Funds') ? 'Personal Funds / Trustee (Mataji)' : 'Cash (Trust Bank)');
+                        setExpenseContributor(exp.payment_mode?.startsWith('Personal Funds') ? exp.payment_mode.replace('Personal Funds (', '').replace(')', '') : '');
                         setExpenseDate(exp.expense_date || '');
                         setShowExpenseModal(true);
                       }} style={{ marginRight: '0.3rem', padding: '0.2rem 0.4rem', fontSize: '0.75rem', border: '1px solid #d6d3d1', borderRadius: '4px', background: '#fff', cursor: 'pointer' }}>Edit</button>
@@ -1163,13 +1170,13 @@ export default function AdminDashboardPage() {
               </div>
               <div style={{ backgroundColor: '#fafaf9', padding: '1.25rem', borderRadius: '12px', border: '1px solid #e7e5e4' }}>
                 <p style={{ fontSize: '0.8rem', color: '#78716c', fontWeight: 600, margin: 0 }}>Trust Bank Balance</p>
-                <h3 style={{ fontSize: '1.75rem', fontWeight: 700, color: '#15803d', margin: '0.25rem 0 0' }}>₹{(totalDonations - (totalExpenses - expensesList.filter(e => e.payment_mode === 'Personal Funds / Trustee (Mataji)').reduce((s, e) => s + Number(e.amount || 0), 0))).toLocaleString('en-IN')}</h3>
-                <p style={{ fontSize: '0.75rem', color: '#c2410c', fontWeight: 600, margin: '0.3rem 0 0' }}>Personal Funds Invested: ₹{expensesList.filter(e => e.payment_mode === 'Personal Funds / Trustee (Mataji)').reduce((s, e) => s + Number(e.amount || 0), 0).toLocaleString('en-IN')}</p>
+                <h3 style={{ fontSize: '1.75rem', fontWeight: 700, color: '#15803d', margin: '0.25rem 0 0' }}>₹{trustBankBalance.toLocaleString('en-IN')}</h3>
+                <p style={{ fontSize: '0.75rem', color: '#c2410c', fontWeight: 600, margin: '0.3rem 0 0' }}>Personal Funds Invested: ₹{personalExpenses.toLocaleString('en-IN')}</p>
               </div>
               <div style={{ backgroundColor: '#fafaf9', padding: '1.25rem', borderRadius: '12px', border: '1px solid #e7e5e4' }}>
                 <p style={{ fontSize: '0.8rem', color: '#78716c', fontWeight: 600, margin: 0 }}>Total Trust Expenses</p>
                 <h3 style={{ fontSize: '1.75rem', fontWeight: 700, color: '#c2410c', margin: '0.25rem 0 0' }}>₹{totalExpenses.toLocaleString('en-IN')}</h3>
-                <p style={{ fontSize: '0.75rem', color: '#78716c', margin: '0.3rem 0 0' }}>Total Bills Logged: {expensesList.length}</p>
+                <p style={{ fontSize: '0.75rem', color: '#78716c', margin: '0.3rem 0 0' }}>Total Bills: {expensesList.length}</p>
               </div>
             </div>
 
@@ -1424,6 +1431,9 @@ export default function AdminDashboardPage() {
                   <option value="Cheque">Cheque</option>
                 </select>
               </div>
+              {expensePaymentMode === 'Personal Funds / Trustee (Mataji)' && (
+                <input required value={expenseContributor} onChange={e => setExpenseContributor(e.target.value)} placeholder="Trustee / Mataji Name (e.g. Mataji) *" style={{ padding: '0.55rem', borderRadius: '6px', border: '1px solid #d6d3d1' }} />
+              )}
               {expensePaymentMode !== 'Cash (Trust Bank)' && expensePaymentMode !== 'Personal Funds / Trustee (Mataji)' && (
                 <input required value={expenseTxnRef} onChange={e => setExpenseTxnRef(e.target.value)} placeholder="Transaction Reference Number *" style={{ padding: '0.55rem', borderRadius: '6px', border: '1px solid #d6d3d1' }} />
               )}
@@ -1509,7 +1519,7 @@ export default function AdminDashboardPage() {
           <div style={{ backgroundColor: '#ffffff', borderRadius: '16px', maxWidth: '420px', width: '100%', padding: '1.5rem' }}>
             <h3 style={{ fontSize: '1.15rem', fontWeight: 700, margin: '0 0 1rem 0' }}>Reset Password</h3>
             <form onSubmit={handleSaveResetPassword} style={{ display: 'flex', flexDirection: 'column', gap: '0.85rem' }}>
-              <input type="password" required value={resetPwInput} onChange={e => resetPwInput && setResetPwInput(e.target.value)} placeholder="New Password *" style={{ padding: '0.55rem', borderRadius: '6px', border: '1px solid #d6d3d1' }} />
+              <input type="password" required value={resetPwInput} onChange={e => setResetPwInput(e.target.value)} placeholder="New Password *" style={{ padding: '0.55rem', borderRadius: '6px', border: '1px solid #d6d3d1' }} />
               <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.5rem' }}>
                 <button type="button" onClick={() => setShowResetPwModal(false)} style={{ padding: '0.5rem 1rem', borderRadius: '6px', border: '1px solid #d6d3d1', backgroundColor: '#fff' }}>Cancel</button>
                 <button type="submit" style={{ padding: '0.5rem 1.2rem', borderRadius: '6px', border: 'none', backgroundColor: '#c2410c', color: '#fff', fontWeight: 700 }}>Reset</button>
