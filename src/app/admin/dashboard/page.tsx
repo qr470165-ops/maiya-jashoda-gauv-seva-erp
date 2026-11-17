@@ -75,7 +75,7 @@ export default function AdminDashboardPage() {
   const [expenseTitle, setExpenseTitle] = useState('');
   const [expenseCategory, setExpenseCategory] = useState('Fodder & Feed');
   const [expenseAmount, setExpenseAmount] = useState('');
-  const [expensePaymentMode, setExpensePaymentMode] = useState('Cash');
+  const [expensePaymentMode, setExpensePaymentMode] = useState('Cash (Trust Bank)');
   const [expenseTxnRef, setExpenseTxnRef] = useState('');
   const [expensePaidTo, setExpensePaidTo] = useState('');
   const [expenseBillNo, setExpenseBillNo] = useState('');
@@ -449,7 +449,7 @@ export default function AdminDashboardPage() {
       category: expenseCategory,
       amount: amt,
       payment_mode: expensePaymentMode,
-      transaction_ref: expensePaymentMode !== 'Cash' ? expenseTxnRef.trim() : null,
+      transaction_ref: expensePaymentMode !== 'Cash (Trust Bank)' && expensePaymentMode !== 'Personal Funds / Trustee (Mataji)' ? expenseTxnRef.trim() : null,
       paid_to: expensePaidTo.trim(),
       bill_number: expenseBillNo.trim() || null,
       expense_date: expenseDate || new Date().toISOString().split('T')[0]
@@ -476,7 +476,7 @@ export default function AdminDashboardPage() {
       setExpenseTxnRef('');
       setExpensePaidTo('');
       setExpenseBillNo('');
-      setExpensePaymentMode('Cash');
+      setExpensePaymentMode('Cash (Trust Bank)');
       await loadAdminData();
     }
     setSubmitting(false);
@@ -633,7 +633,17 @@ export default function AdminDashboardPage() {
   const lowStockCount = inventoryList.filter(i => Number(i.quantity) <= Number(i.min_alert_threshold)).length;
   const totalDonations = donationsList.reduce((s, d) => s + Number(d.amount || 0), 0);
   const totalExpenses = expensesList.reduce((s, e) => s + Number(e.amount || 0), 0);
-  const netTrustBalance = totalDonations - totalExpenses;
+  
+  const personalExpenses = expensesList.filter(e => e.payment_mode === 'Personal Funds / Trustee (Mataji)').reduce((s, e) => s + Number(e.amount || 0), 0);
+  const bankExpenses = totalExpenses - personalExpenses;
+  const trustBankBalance = totalDonations - bankExpenses;
+
+  const categoryTotals: any = {};
+  expensesList.forEach(e => {
+    const cat = e.category || 'Other';
+    categoryTotals[cat] = (categoryTotals[cat] || 0) + Number(e.amount || 0);
+  });
+
   const pendingVaccines = vaccinationsList.filter(v => v.status === 'Pending').length;
   const sickCattleList = cattleList.filter(c => c.health_status === 'Under Treatment' || c.health_status === 'Critical');
 
@@ -1013,9 +1023,9 @@ export default function AdminDashboardPage() {
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem', flexWrap: 'wrap', gap: '0.75rem' }}>
               <div>
                 <h2 style={{ fontSize: '1.15rem', fontWeight: 700, margin: 0 }}>Trust Monthly Expenses</h2>
-                <p style={{ margin: '0.15rem 0 0', fontSize: '0.85rem', color: netTrustBalance >= 0 ? '#15803d' : '#b91c1c', fontWeight: 700 }}>Net Balance: ₹{netTrustBalance.toLocaleString('en-IN')}</p>
+                <p style={{ margin: '0.15rem 0 0', fontSize: '0.85rem', color: '#15803d', fontWeight: 700 }}>Trust Bank Balance: ₹{(totalDonations - (totalExpenses - expensesList.filter(e => e.payment_mode === 'Personal Funds / Trustee (Mataji)').reduce((s, e) => s + Number(e.amount || 0), 0))).toLocaleString('en-IN')} | Personal Funds Spent: ₹{expensesList.filter(e => e.payment_mode === 'Personal Funds / Trustee (Mataji)').reduce((s, e) => s + Number(e.amount || 0), 0).toLocaleString('en-IN')}</p>
               </div>
-              <button type="button" onClick={() => { setEditingExpenseId(null); setExpenseTitle(''); setExpenseAmount(''); setExpenseCategory('Fodder & Feed'); setExpenseDate(''); setExpensePaymentMode('Cash'); setExpenseTxnRef(''); setShowExpenseModal(true); }} style={{ backgroundColor: '#c2410c', color: '#ffffff', fontWeight: 600, fontSize: '0.85rem', padding: '0.5rem 1rem', borderRadius: '8px', border: 'none', cursor: 'pointer' }}>
+              <button type="button" onClick={() => { setEditingExpenseId(null); setExpenseTitle(''); setExpenseAmount(''); setExpenseCategory('Fodder & Feed'); setExpenseDate(''); setExpensePaymentMode('Cash (Trust Bank)'); setExpenseTxnRef(''); setShowExpenseModal(true); }} style={{ backgroundColor: '#c2410c', color: '#ffffff', fontWeight: 600, fontSize: '0.85rem', padding: '0.5rem 1rem', borderRadius: '8px', border: 'none', cursor: 'pointer' }}>
                 + Record Expense
               </button>
             </div>
@@ -1027,7 +1037,7 @@ export default function AdminDashboardPage() {
                   <th style={{ padding: '0.6rem' }}>Title</th>
                   <th style={{ padding: '0.6rem' }}>Category</th>
                   <th style={{ padding: '0.6rem' }}>Amount</th>
-                  <th style={{ padding: '0.6rem' }}>Mode</th>
+                  <th style={{ padding: '0.6rem' }}>Paid From</th>
                   <th style={{ padding: '0.6rem', textAlign: 'right' }}>Actions</th>
                 </tr>
               </thead>
@@ -1039,14 +1049,18 @@ export default function AdminDashboardPage() {
                     <td style={{ padding: '0.6rem', fontWeight: 600 }}>{exp.title}</td>
                     <td style={{ padding: '0.6rem' }}>{exp.category}</td>
                     <td style={{ padding: '0.6rem', fontWeight: 700, color: '#b91c1c' }}>₹{Number(exp.amount).toLocaleString('en-IN')}</td>
-                    <td style={{ padding: '0.6rem' }}>{exp.payment_mode}</td>
+                    <td style={{ padding: '0.6rem' }}>
+                      <span style={{ padding: '0.15rem 0.45rem', borderRadius: '4px', fontSize: '0.75rem', fontWeight: 600, backgroundColor: exp.payment_mode === 'Personal Funds / Trustee (Mataji)' ? '#fef3c7' : '#f0fdf4', color: exp.payment_mode === 'Personal Funds / Trustee (Mataji)' ? '#92400e' : '#15803d' }}>
+                        {exp.payment_mode || 'Cash'}
+                      </span>
+                    </td>
                     <td style={{ padding: '0.6rem', textAlign: 'right', whiteSpace: 'nowrap' }}>
                       <button onClick={() => {
                         setEditingExpenseId(exp.id);
                         setExpenseTitle(exp.title);
                         setExpenseCategory(exp.category || 'Fodder & Feed');
                         setExpenseAmount(exp.amount);
-                        setExpensePaymentMode(exp.payment_mode || 'Cash');
+                        setExpensePaymentMode(exp.payment_mode || 'Cash (Trust Bank)');
                         setExpenseDate(exp.expense_date || '');
                         setShowExpenseModal(true);
                       }} style={{ marginRight: '0.3rem', padding: '0.2rem 0.4rem', fontSize: '0.75rem', border: '1px solid #d6d3d1', borderRadius: '4px', background: '#fff', cursor: 'pointer' }}>Edit</button>
@@ -1133,11 +1147,12 @@ export default function AdminDashboardPage() {
         )}
 
         {activeTab === 'reports' && (
-          <div style={{ backgroundColor: '#ffffff', borderRadius: '16px', padding: '1.5rem', border: '1px solid #e7e5e4', display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
+          <div style={{ backgroundColor: '#ffffff', borderRadius: '16px', padding: '1.5rem', border: '1px solid #e7e5e4', display: 'flex', flexDirection: 'column', gap: '1.5rem' }}>
             <h2 style={{ fontSize: '1.15rem', fontWeight: 700, margin: 0 }}>📊 Gaushala & Trust Complete Reports & Analytics</h2>
+            
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '1rem' }}>
               <div style={{ backgroundColor: '#fafaf9', padding: '1.25rem', borderRadius: '12px', border: '1px solid #e7e5e4' }}>
-                <p style={{ fontSize: '0.8rem', color: '#78716c', fontWeight: 600, margin: 0 }}>Total Cattle</p>
+                <p style={{ fontSize: '0.8rem', color: '#78716c', fontWeight: 600, margin: 0 }}>Total Cattle Protected</p>
                 <h3 style={{ fontSize: '1.75rem', fontWeight: 700, color: '#b45309', margin: '0.25rem 0 0' }}>{cattleList.length}</h3>
                 <p style={{ fontSize: '0.75rem', color: '#15803d', margin: '0.3rem 0 0', fontWeight: 600 }}>Healthy: {healthyCount} | Sick: {sickAnimals.length}</p>
               </div>
@@ -1147,15 +1162,40 @@ export default function AdminDashboardPage() {
                 <p style={{ fontSize: '0.75rem', color: '#78716c', margin: '0.3rem 0 0' }}>Receipts: {donationsList.length}</p>
               </div>
               <div style={{ backgroundColor: '#fafaf9', padding: '1.25rem', borderRadius: '12px', border: '1px solid #e7e5e4' }}>
-                <p style={{ fontSize: '0.8rem', color: '#78716c', fontWeight: 600, margin: 0 }}>Total Expenses</p>
-                <h3 style={{ fontSize: '1.75rem', fontWeight: 700, color: '#c2410c', margin: '0.25rem 0 0' }}>₹{totalExpenses.toLocaleString('en-IN')}</h3>
-                <p style={{ fontSize: '0.75rem', color: '#15803d', fontWeight: 700, margin: '0.3rem 0 0' }}>Net Balance: ₹{netTrustBalance.toLocaleString('en-IN')}</p>
+                <p style={{ fontSize: '0.8rem', color: '#78716c', fontWeight: 600, margin: 0 }}>Trust Bank Balance</p>
+                <h3 style={{ fontSize: '1.75rem', fontWeight: 700, color: '#15803d', margin: '0.25rem 0 0' }}>₹{(totalDonations - (totalExpenses - expensesList.filter(e => e.payment_mode === 'Personal Funds / Trustee (Mataji)').reduce((s, e) => s + Number(e.amount || 0), 0))).toLocaleString('en-IN')}</h3>
+                <p style={{ fontSize: '0.75rem', color: '#c2410c', fontWeight: 600, margin: '0.3rem 0 0' }}>Personal Funds Invested: ₹{expensesList.filter(e => e.payment_mode === 'Personal Funds / Trustee (Mataji)').reduce((s, e) => s + Number(e.amount || 0), 0).toLocaleString('en-IN')}</p>
               </div>
               <div style={{ backgroundColor: '#fafaf9', padding: '1.25rem', borderRadius: '12px', border: '1px solid #e7e5e4' }}>
-                <p style={{ fontSize: '0.8rem', color: '#78716c', fontWeight: 600, margin: 0 }}>Active Sevadars & Vaccines</p>
-                <h3 style={{ fontSize: '1.75rem', fontWeight: 700, color: '#1e3a8a', margin: '0.25rem 0 0' }}>{staffList.length} Staff</h3>
-                <p style={{ fontSize: '0.75rem', color: '#b45309', fontWeight: 600, margin: '0.3rem 0 0' }}>Vaccines Due: {pendingVaccines}</p>
+                <p style={{ fontSize: '0.8rem', color: '#78716c', fontWeight: 600, margin: 0 }}>Total Trust Expenses</p>
+                <h3 style={{ fontSize: '1.75rem', fontWeight: 700, color: '#c2410c', margin: '0.25rem 0 0' }}>₹{totalExpenses.toLocaleString('en-IN')}</h3>
+                <p style={{ fontSize: '0.75rem', color: '#78716c', margin: '0.3rem 0 0' }}>Total Bills Logged: {expensesList.length}</p>
               </div>
+            </div>
+
+            {/* Visual Bar Graphs for Expense Categories */}
+            <div style={{ backgroundColor: '#fafaf9', padding: '1.25rem', borderRadius: '12px', border: '1px solid #e7e5e4' }}>
+              <h3 style={{ fontSize: '1rem', fontWeight: 700, margin: '0 0 1rem 0', color: '#1c1917' }}>📈 Category-wise Expense Breakdown (Bar Graph)</h3>
+              {Object.keys(categoryTotals).length === 0 ? (
+                <p style={{ fontSize: '0.85rem', color: '#78716c' }}>No expenses recorded yet.</p>
+              ) : (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
+                  {Object.entries(categoryTotals).map(([cat, amt]: [string, any]) => {
+                    const percentage = totalExpenses > 0 ? Math.round((amt / totalExpenses) * 100) : 0;
+                    return (
+                      <div key={cat} style={{ display: 'flex', flexDirection: 'column', gap: '0.25rem' }}>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.82rem', fontWeight: 600, color: '#44403c' }}>
+                          <span>{cat}</span>
+                          <span>₹{amt.toLocaleString('en-IN')} ({percentage}%)</span>
+                        </div>
+                        <div style={{ width: '100%', backgroundColor: '#e7e5e4', borderRadius: '9999px', height: '10px', overflow: 'hidden' }}>
+                          <div style={{ width: `${percentage}%`, backgroundColor: '#c2410c', height: '100%', borderRadius: '9999px', transition: 'width 0.5s ease' }}></div>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
             </div>
           </div>
         )}
@@ -1375,13 +1415,16 @@ export default function AdminDashboardPage() {
               </div>
               <input required value={expenseTitle} onChange={e => setExpenseTitle(e.target.value)} placeholder="Expense Title / Description *" style={{ padding: '0.55rem', borderRadius: '6px', border: '1px solid #d6d3d1' }} />
               <input type="number" required value={expenseAmount} onChange={e => setExpenseAmount(e.target.value)} placeholder="Amount (₹) *" style={{ padding: '0.55rem', borderRadius: '6px', border: '1px solid #d6d3d1' }} />
-              <select value={expensePaymentMode} onChange={e => setExpensePaymentMode(e.target.value)} style={{ padding: '0.55rem', borderRadius: '6px', border: '1px solid #d6d3d1' }}>
-                <option value="Cash">Cash</option>
-                <option value="UPI">UPI</option>
-                <option value="Card">Card</option>
-                <option value="Cheque">Cheque</option>
-              </select>
-              {expensePaymentMode !== 'Cash' && (
+              <div>
+                <label style={{ fontSize: '0.75rem', fontWeight: 700, color: '#57534e' }}>Paid From (Source) *</label>
+                <select value={expensePaymentMode} onChange={e => setExpensePaymentMode(e.target.value)} style={{ width: '100%', padding: '0.55rem', borderRadius: '6px', border: '1px solid #d6d3d1', boxSizing: 'border-box' }}>
+                  <option value="Cash (Trust Bank)">Cash / Bank (Trust Funds)</option>
+                  <option value="Personal Funds / Trustee (Mataji)">Personal Funds / Trustee (Mataji)</option>
+                  <option value="UPI">UPI</option>
+                  <option value="Cheque">Cheque</option>
+                </select>
+              </div>
+              {expensePaymentMode !== 'Cash (Trust Bank)' && expensePaymentMode !== 'Personal Funds / Trustee (Mataji)' && (
                 <input required value={expenseTxnRef} onChange={e => setExpenseTxnRef(e.target.value)} placeholder="Transaction Reference Number *" style={{ padding: '0.55rem', borderRadius: '6px', border: '1px solid #d6d3d1' }} />
               )}
               <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.5rem', marginTop: '0.5rem' }}>
@@ -1466,7 +1509,7 @@ export default function AdminDashboardPage() {
           <div style={{ backgroundColor: '#ffffff', borderRadius: '16px', maxWidth: '420px', width: '100%', padding: '1.5rem' }}>
             <h3 style={{ fontSize: '1.15rem', fontWeight: 700, margin: '0 0 1rem 0' }}>Reset Password</h3>
             <form onSubmit={handleSaveResetPassword} style={{ display: 'flex', flexDirection: 'column', gap: '0.85rem' }}>
-              <input type="password" required value={resetPwInput} onChange={e => setResetPwInput(e.target.value)} placeholder="New Password *" style={{ padding: '0.55rem', borderRadius: '6px', border: '1px solid #d6d3d1' }} />
+              <input type="password" required value={resetPwInput} onChange={e => resetPwInput && setResetPwInput(e.target.value)} placeholder="New Password *" style={{ padding: '0.55rem', borderRadius: '6px', border: '1px solid #d6d3d1' }} />
               <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.5rem' }}>
                 <button type="button" onClick={() => setShowResetPwModal(false)} style={{ padding: '0.5rem 1rem', borderRadius: '6px', border: '1px solid #d6d3d1', backgroundColor: '#fff' }}>Cancel</button>
                 <button type="submit" style={{ padding: '0.5rem 1.2rem', borderRadius: '6px', border: 'none', backgroundColor: '#c2410c', color: '#fff', fontWeight: 700 }}>Reset</button>
@@ -1478,14 +1521,27 @@ export default function AdminDashboardPage() {
 
       {receiptToPrint && (
         <div style={{ position: 'fixed', inset: 0, backgroundColor: 'rgba(0,0,0,0.6)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '1rem', zIndex: 200 }}>
-          <div style={{ backgroundColor: '#fff', borderRadius: '12px', maxWidth: '600px', width: '100%', padding: '2rem', border: '2px solid #b45309' }}>
-            <h2 style={{ textAlign: 'center', color: '#b45309' }}>MAIYA JASHODA GAUV SEVA TRUST</h2>
-            <p><strong>Receipt No:</strong> {receiptToPrint.receipt_number}</p>
-            <p><strong>Donor Name:</strong> {receiptToPrint.donor_name}</p>
-            <p><strong>Amount:</strong> ₹{Number(receiptToPrint.amount).toLocaleString('en-IN')}</p>
-            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.5rem', marginTop: '1rem' }}>
-              <button onClick={() => setReceiptToPrint(null)} style={{ padding: '0.5rem 1rem' }}>Close</button>
-              <button onClick={() => window.print()} style={{ padding: '0.5rem 1.2rem', backgroundColor: '#15803d', color: '#fff' }}>Print</button>
+          <div id="printable-receipt" style={{ backgroundColor: '#fff', borderRadius: '12px', maxWidth: '600px', width: '100%', padding: '2rem', border: '2px solid #b45309' }}>
+            <h2 style={{ textAlign: 'center', color: '#b45309', margin: '0 0 1rem 0' }}>MAIYA JASHODA GAUV SEVA TRUST</h2>
+            <hr style={{ border: '0.5px solid #e7e5e4', margin: '1rem 0' }} />
+            <p style={{ margin: '0.4rem 0' }}><strong>Receipt No:</strong> {receiptToPrint.receipt_number}</p>
+            <p style={{ margin: '0.4rem 0' }}><strong>Date:</strong> {receiptToPrint.donation_date || receiptToPrint.created_at?.split('T')[0] || '—'}</p>
+            <p style={{ margin: '0.4rem 0' }}><strong>Donor Name:</strong> {receiptToPrint.donor_name}</p>
+            <p style={{ margin: '0.4rem 0' }}><strong>Amount:</strong> ₹{Number(receiptToPrint.amount).toLocaleString('en-IN')}</p>
+            <p style={{ margin: '0.4rem 0' }}><strong>Payment Mode:</strong> {receiptToPrint.payment_mode} {receiptToPrint.transaction_ref ? `(${receiptToPrint.transaction_ref})` : ''}</p>
+            <p style={{ margin: '0.4rem 0', fontSize: '0.85rem', color: '#57534e' }}><strong>Details:</strong> {receiptToPrint.purpose}</p>
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.5rem', marginTop: '1.5rem' }} className="no-print">
+              <button onClick={() => setReceiptToPrint(null)} style={{ padding: '0.5rem 1rem', borderRadius: '6px', border: '1px solid #d6d3d1', background: '#fff', cursor: 'pointer' }}>Close</button>
+              <button onClick={() => {
+                const printContents = document.getElementById('printable-receipt')?.innerHTML;
+                const originalContents = document.body.innerHTML;
+                if (printContents) {
+                  document.body.innerHTML = printContents;
+                  window.print();
+                  document.body.innerHTML = originalContents;
+                  window.location.reload();
+                }
+              }} style={{ padding: '0.5rem 1.2rem', backgroundColor: '#15803d', color: '#fff', border: 'none', borderRadius: '6px', fontWeight: 600, cursor: 'pointer' }}>Print Receipt</button>
             </div>
           </div>
         </div>
