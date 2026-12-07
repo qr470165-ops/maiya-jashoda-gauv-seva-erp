@@ -20,7 +20,12 @@ export default function AdminDashboardPage() {
   const [gender, setGender] = useState('Cow');
   const [healthStatus, setHealthStatus] = useState('Healthy');
   const [locationShed, setLocationShed] = useState('Main Shelter');
+  const [adoptionType, setAdoptionType] = useState('Ashram Funded');
+  const [adoptionDuration, setAdoptionDuration] = useState('1 Month');
   const [sponsorName, setSponsorName] = useState('');
+  const [adopterPhone, setAdopterPhone] = useState('');
+  const [adoptionStartDate, setAdoptionStartDate] = useState('');
+  const [adoptionEndDate, setAdoptionEndDate] = useState('');
   const [motherTag, setMotherTag] = useState('');
 
   const [medicalRecords, setMedicalRecords] = useState<any[]>([]);
@@ -67,7 +72,7 @@ export default function AdminDashboardPage() {
   const [donationTxnRef, setDonationTxnRef] = useState('');
   const [donorPan, setDonorPan] = useState('');
   const [donationDate, setDonationDate] = useState('');
-  const [donationPurpose, setDonationPurpose] = useState('General Gau Seva (12A & 80G Eligible)');
+  const [donationCattleTag, setDonationCattleTag] = useState('');
 
   const [expensesList, setExpensesList] = useState<any[]>([]);
   const [showExpenseModal, setShowExpenseModal] = useState(false);
@@ -75,7 +80,7 @@ export default function AdminDashboardPage() {
   const [expenseTitle, setExpenseTitle] = useState('');
   const [expenseCategory, setExpenseCategory] = useState('Fodder & Feed');
   const [expenseAmount, setExpenseAmount] = useState('');
-  const [expensePaymentMode, setExpensePaymentMode] = useState('Cash (Trust Bank)');
+  const [expensePaymentMode, setExpensePaymentMode] = useState('Cash');
   const [expenseContributor, setExpenseContributor] = useState('');
   const [expenseTxnRef, setExpenseTxnRef] = useState('');
   const [expensePaidTo, setExpensePaidTo] = useState('');
@@ -202,30 +207,48 @@ export default function AdminDashboardPage() {
     if (!tagNumber || !name) return;
     setSubmitting(true);
 
+    const isFundedByAshram = adoptionType === 'Ashram Funded';
     const payload: any = {
       tag_number: tagNumber.trim(),
       name: name.trim(),
       breed,
       gender,
       health_status: healthStatus,
-      location_shed: locationShed,
-      sponsor_name: sponsorName.trim() || null,
+      location_shed: adoptionType === 'Adopted & Taken Home' ? 'Adopter Home / Farm' : locationShed,
+      adoption_type: adoptionType,
+      adoption_duration: isFundedByAshram ? null : adoptionDuration,
+      sponsor_name: isFundedByAshram ? null : (sponsorName.trim() || null),
+      adopter_phone: isFundedByAshram ? null : (adopterPhone.trim() || null),
+      adoption_start_date: isFundedByAshram ? null : (adoptionStartDate || null),
+      adoption_end_date: isFundedByAshram ? null : (adoptionEndDate || null),
       mother_tag: motherTag.trim() || null,
     };
 
+    let error = null;
     if (editingAnimalId) {
-      await supabase.from('cattle').update(payload).eq('id', editingAnimalId);
+      const res = await supabase.from('cattle').update(payload).eq('id', editingAnimalId);
+      error = res.error;
     } else {
-      await supabase.from('cattle').insert([payload]);
+      const res = await supabase.from('cattle').insert([payload]);
+      error = res.error;
     }
 
-    setShowAnimalModal(false);
-    setEditingAnimalId(null);
-    setTagNumber('');
-    setName('');
-    setSponsorName('');
-    setMotherTag('');
-    await loadAdminData();
+    if (error) {
+      alert('Error saving animal: ' + error.message);
+    } else {
+      setShowAnimalModal(false);
+      setEditingAnimalId(null);
+      setTagNumber('');
+      setName('');
+      setAdoptionType('Ashram Funded');
+      setAdoptionDuration('1 Month');
+      setSponsorName('');
+      setAdopterPhone('');
+      setAdoptionStartDate('');
+      setAdoptionEndDate('');
+      setMotherTag('');
+      await loadAdminData();
+    }
     setSubmitting(false);
   }
 
@@ -382,6 +405,7 @@ export default function AdminDashboardPage() {
     setSubmitting(true);
 
     const receipt = editingDonationId ? receiptToPrint?.receipt_number : `MJGST-2026-${Math.floor(1000 + Math.random() * 9000)}`;
+    const animalTagLabel = donationCattleTag ? ` | Gau-Dattak Animal: ${donationCattleTag}` : '';
 
     const payload: any = {
       donor_name: donorName.trim(),
@@ -389,7 +413,8 @@ export default function AdminDashboardPage() {
       payment_mode: paymentMode,
       transaction_ref: paymentMode !== 'Cash' ? donationTxnRef.trim() : null,
       receipt_number: receipt,
-      purpose: `General Gau Seva | PAN: ${donorPan ? donorPan.toUpperCase() : 'N/A'} (12A & 80G Certified)`,
+      cattle_tag: donationCattleTag || null,
+      purpose: `General Gau Seva${animalTagLabel} | PAN: ${donorPan ? donorPan.toUpperCase() : 'N/A'} (12A & 80G Certified)`,
       donation_date: donationDate || new Date().toISOString().split('T')[0]
     };
 
@@ -412,6 +437,7 @@ export default function AdminDashboardPage() {
       setDonationTxnRef('');
       setDonorPan('');
       setDonationDate('');
+      setDonationCattleTag('');
       setPaymentMode('Cash');
       await loadAdminData();
     }
@@ -425,9 +451,9 @@ export default function AdminDashboardPage() {
   }
 
   function handleExportDonationsCSV() {
-    const headers = ['Receipt_No,Donor_Name,Amount_INR,Payment_Mode,Reference,Details_PAN_80G,Date'];
+    const headers = ['Receipt_No,Donor_Name,Amount_INR,Payment_Mode,Reference,Animal_Tag,Details_PAN_80G,Date'];
     const rows = donationsList.map(d =>
-      `"${d.receipt_number}","${d.donor_name}",${d.amount},"${d.payment_mode}","${d.transaction_ref || ''}","${(d.purpose || '').replace(/"/g, '""')}","${d.donation_date || d.created_at?.split('T')[0] || ''}"`
+      `"${d.receipt_number}","${d.donor_name}",${d.amount},"${d.payment_mode}","${d.transaction_ref || ''}","${d.cattle_tag || ''}","${(d.purpose || '').replace(/"/g, '""')}","${d.donation_date || d.created_at?.split('T')[0] || ''}"`
     );
     const csvContent = 'data:text/csv;charset=utf-8,' + [headers, ...rows].join('\n');
     const encodedUri = encodeURI(csvContent);
@@ -445,8 +471,9 @@ export default function AdminDashboardPage() {
     if (!expenseTitle || isNaN(amt) || amt <= 0) return;
     setSubmitting(true);
 
-    const finalMode = expensePaymentMode === 'Personal Funds / Trustee (Mataji)' 
-      ? `Personal Funds (${expenseContributor.trim() || 'Mataji'})` 
+    const isPersonal = expensePaymentMode === 'Personal Funds';
+    const finalMode = isPersonal
+      ? `Personal Funds (${expenseContributor.trim() || 'Trustee'})`
       : expensePaymentMode;
 
     const payload: any = {
@@ -454,7 +481,9 @@ export default function AdminDashboardPage() {
       category: expenseCategory,
       amount: amt,
       payment_mode: finalMode,
-      transaction_ref: expensePaymentMode !== 'Cash (Trust Bank)' && expensePaymentMode !== 'Personal Funds / Trustee (Mataji)' ? expenseTxnRef.trim() : null,
+      transaction_ref: isPersonal
+        ? (expenseContributor.trim() || null)
+        : (expensePaymentMode !== 'Cash' ? expenseTxnRef.trim() : null),
       paid_to: expensePaidTo.trim(),
       bill_number: expenseBillNo.trim() || null,
       expense_date: expenseDate || new Date().toISOString().split('T')[0]
@@ -482,7 +511,7 @@ export default function AdminDashboardPage() {
       setExpenseTxnRef('');
       setExpensePaidTo('');
       setExpenseBillNo('');
-      setExpensePaymentMode('Cash (Trust Bank)');
+      setExpensePaymentMode('Cash');
       await loadAdminData();
     }
     setSubmitting(false);
@@ -634,21 +663,80 @@ export default function AdminDashboardPage() {
     alert('Password reset successfully!');
   }
 
+  function handlePrintReceipt(rec: any) {
+    const printWin = window.open('', '_blank', 'width=800,height=650');
+    if (!printWin) {
+      window.print();
+      return;
+    }
+    printWin.document.write(`
+      <html>
+        <head>
+          <title>80G Receipt - ${rec.receipt_number}</title>
+          <style>
+            body { font-family: Arial, sans-serif; padding: 30px; color: #1c1917; }
+            .box { border: 2px solid #b45309; border-radius: 12px; padding: 24px; max-width: 650px; margin: auto; }
+            h2 { text-align: center; color: #b45309; margin: 0 0 6px; }
+            p.sub { text-align: center; font-size: 12px; color: #57534e; margin: 0 0 16px; }
+            hr { border: none; border-top: 1px solid #e7e5e4; margin: 16px 0; }
+            .row { margin: 8px 0; font-size: 14px; }
+            .footer { margin-top: 28px; display: flex; justify-content: space-between; font-size: 12px; color: #57534e; }
+          </style>
+        </head>
+        <body>
+          <div class="box">
+            <h2>MAIYA JASHODA GAUV SEVA TRUST</h2>
+            <p class="sub">Reg. No. E/24938/Ahmedabad &bull; Hansol, Ahmedabad, Gujarat</p>
+            <hr />
+            <div class="row"><strong>Receipt No:</strong> ${rec.receipt_number}</div>
+            <div class="row"><strong>Date:</strong> ${rec.donation_date || rec.created_at?.split('T')[0] || '—'}</div>
+            <div class="row"><strong>Donor Name:</strong> ${rec.donor_name}</div>
+            <div class="row"><strong>Amount Received:</strong> ₹${Number(rec.amount).toLocaleString('en-IN')}/-</div>
+            <div class="row"><strong>Payment Mode:</strong> ${rec.payment_mode} ${rec.transaction_ref ? `(${rec.transaction_ref})` : ''}</div>
+            ${rec.cattle_tag ? `<div class="row"><strong>Gau-Dattak Animal Tag:</strong> ${rec.cattle_tag}</div>` : ''}
+            <div class="row"><strong>Purpose & 80G Details:</strong> ${rec.purpose || 'General Gau Seva'}</div>
+            <div class="footer">
+              <span>Thank you for your Gau Seva!</span>
+              <span>Authorized Signatory</span>
+            </div>
+          </div>
+          <script>window.onload = function() { window.print(); window.close(); };</script>
+        </body>
+      </html>
+    `);
+    printWin.document.close();
+  }
+
   const sickAnimals = cattleList.filter(c => c.health_status === 'Under Treatment' || c.health_status === 'Critical');
   const healthyCount = cattleList.filter(c => c.health_status === 'Healthy').length;
+  const ashramFundedCount = cattleList.filter(c => !c.adoption_type || c.adoption_type === 'Ashram Funded').length;
+  const sponsoredCount = cattleList.filter(c => c.adoption_type === 'In-Ashram Gau-Dattak').length;
+  const takenHomeCount = cattleList.filter(c => c.adoption_type === 'Adopted & Taken Home').length;
+
   const lowStockCount = inventoryList.filter(i => Number(i.quantity) <= Number(i.min_alert_threshold)).length;
   const totalDonations = donationsList.reduce((s, d) => s + Number(d.amount || 0), 0);
   const totalExpenses = expensesList.reduce((s, e) => s + Number(e.amount || 0), 0);
-  
-  const personalExpenses = expensesList.filter(e => e.payment_mode?.includes('Personal Funds')).reduce((s, e) => s + Number(e.amount || 0), 0);
+
+  const personalExpenses = expensesList.filter(e => e.payment_mode?.startsWith('Personal Funds')).reduce((s, e) => s + Number(e.amount || 0), 0);
   const bankExpenses = totalExpenses - personalExpenses;
   const trustBankBalance = totalDonations - bankExpenses;
 
-  const categoryTotals: any = {};
+  const categoryTotals: Record<string, number> = {};
   expensesList.forEach(e => {
     const cat = e.category || 'Other';
     categoryTotals[cat] = (categoryTotals[cat] || 0) + Number(e.amount || 0);
   });
+
+  const pieColors = ['#b45309', '#15803d', '#1e3a8a', '#c2410c', '#7c3aed', '#0d9488'];
+  const categoryEntries = Object.entries(categoryTotals);
+  let cumulativePercent = 0;
+  const pieStops = categoryEntries.map(([_, amt], idx) => {
+    const pct = totalExpenses > 0 ? (amt / totalExpenses) * 100 : 0;
+    const start = cumulativePercent;
+    cumulativePercent += pct;
+    return `${pieColors[idx % pieColors.length]} ${start.toFixed(1)}% ${cumulativePercent.toFixed(1)}%`;
+  });
+  const pieGradient = pieStops.length > 0 ? `conic-gradient(${pieStops.join(', ')})` : 'conic-gradient(#e7e5e4 0% 100%)';
 
   const pendingVaccines = vaccinationsList.filter(v => v.status === 'Pending').length;
   const sickCattleList = cattleList.filter(c => c.health_status === 'Under Treatment' || c.health_status === 'Critical');
@@ -722,8 +810,10 @@ export default function AdminDashboardPage() {
           <div style={{ backgroundColor: '#ffffff', borderRadius: '16px', padding: '1.25rem', border: '1px solid #e7e5e4' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem', flexWrap: 'wrap', gap: '0.75rem' }}>
               <div>
-                <h2 style={{ fontSize: '1.15rem', fontWeight: 700, margin: 0 }}>Gau-Vansh Registry & Gau-Dattak (Sponsorship)</h2>
-                <p style={{ margin: '0.15rem 0 0', fontSize: '0.8rem', color: '#78716c' }}>Complete animal records, lineage, and Gau-Dattak donor adoption tracking</p>
+                <h2 style={{ fontSize: '1.15rem', fontWeight: 700, margin: 0 }}>Gau-Vansh Registry & Gau-Dattak (Adoption)</h2>
+                <p style={{ margin: '0.2rem 0 0', fontSize: '0.8rem', color: '#57534e', fontWeight: 600 }}>
+                  Ashram Funded: {ashramFundedCount} &bull; In-Ashram Sponsored: {sponsoredCount} &bull; Taken Home: {takenHomeCount}
+                </p>
               </div>
               <button 
                 type="button"
@@ -734,7 +824,12 @@ export default function AdminDashboardPage() {
                   setGender('Cow'); 
                   setLocationShed('Main Shelter');
                   setHealthStatus('Healthy');
+                  setAdoptionType('Ashram Funded');
+                  setAdoptionDuration('1 Month');
                   setSponsorName(''); 
+                  setAdopterPhone('');
+                  setAdoptionStartDate('');
+                  setAdoptionEndDate('');
                   setMotherTag(''); 
                   setShowAnimalModal(true); 
                 }} 
@@ -750,62 +845,133 @@ export default function AdminDashboardPage() {
                   <tr style={{ borderBottom: '2px solid #e7e5e4', color: '#78716c' }}>
                     <th style={{ padding: '0.6rem' }}>Tag ID</th>
                     <th style={{ padding: '0.6rem' }}>Name & Lineage</th>
-                    <th style={{ padding: '0.6rem' }}>Category</th>
-                    <th style={{ padding: '0.6rem' }}>Shed</th>
-                    <th style={{ padding: '0.6rem' }}>Gau-Dattak (Sponsor)</th>
+                    <th style={{ padding: '0.6rem' }}>Category & Shed</th>
+                    <th style={{ padding: '0.6rem' }}>Adoption / Funding Status</th>
                     <th style={{ padding: '0.6rem' }}>Health Status</th>
                     <th style={{ padding: '0.6rem', textAlign: 'right' }}>Actions</th>
                   </tr>
                 </thead>
                 <tbody>
-                  {cattleList.map(item => (
-                    <tr key={item.id} style={{ borderBottom: '1px solid #f5f5f4' }}>
-                      <td style={{ padding: '0.6rem', fontWeight: 700, color: '#b45309' }}>{item.tag_number}</td>
-                      <td style={{ padding: '0.6rem', fontWeight: 600 }}>
-                        {item.name}
-                        {item.mother_tag && <span style={{ display: 'block', fontSize: '0.7rem', color: '#78716c' }}>Mother: {item.mother_tag}</span>}
-                      </td>
-                      <td style={{ padding: '0.6rem' }}>{item.gender}</td>
-                      <td style={{ padding: '0.6rem' }}>{item.location_shed}</td>
-                      <td style={{ padding: '0.6rem' }}>
-                        {item.sponsor_name ? <span style={{ backgroundColor: '#fef3c7', color: '#92400e', padding: '0.15rem 0.45rem', borderRadius: '4px', fontSize: '0.75rem', fontWeight: 700 }}>🤝 {item.sponsor_name}</span> : '—'}
-                      </td>
-                      <td style={{ padding: '0.6rem' }}>
-                        <span style={{ padding: '0.2rem 0.5rem', borderRadius: '9999px', fontSize: '0.75rem', fontWeight: 600, backgroundColor: item.health_status === 'Healthy' ? '#dcfce7' : '#fee2e2', color: item.health_status === 'Healthy' ? '#15803d' : '#b91c1c' }}>
-                          {item.health_status}
-                        </span>
-                      </td>
-                      <td style={{ padding: '0.6rem', textAlign: 'right' }}>
-                        <button onClick={() => { setEditingAnimalId(item.id); setTagNumber(item.tag_number); setName(item.name); setGender(item.gender); setLocationShed(item.location_shed); setHealthStatus(item.health_status); setSponsorName(item.sponsor_name || ''); setMotherTag(item.mother_tag || ''); setShowAnimalModal(true); }} style={{ marginRight: '0.4rem', padding: '0.25rem 0.5rem', fontSize: '0.75rem', borderRadius: '4px', border: '1px solid #d6d3d1', cursor: 'pointer' }}>Edit</button>
-                        <button onClick={() => handleDeleteAnimal(item)} style={{ padding: '0.25rem 0.5rem', fontSize: '0.75rem', borderRadius: '4px', border: '1px solid #fecaca', backgroundColor: '#fef2f2', color: '#b91c1c', cursor: 'pointer' }}>Delete</button>
-                      </td>
-                    </tr>
-                  ))}
+                  {cattleList.map(item => {
+                    const animalDonTotal = donationsList
+                      .filter(d => d.cattle_tag === item.tag_number)
+                      .reduce((sum, d) => sum + Number(d.amount || 0), 0);
+                    const adType = item.adoption_type || (item.sponsor_name ? 'In-Ashram Gau-Dattak' : 'Ashram Funded');
+
+                    return (
+                      <tr key={item.id} style={{ borderBottom: '1px solid #f5f5f4' }}>
+                        <td style={{ padding: '0.6rem', fontWeight: 700, color: '#b45309' }}>{item.tag_number}</td>
+                        <td style={{ padding: '0.6rem', fontWeight: 600 }}>
+                          {item.name}
+                          {item.mother_tag && <span style={{ display: 'block', fontSize: '0.7rem', color: '#78716c' }}>Mother: {item.mother_tag}</span>}
+                        </td>
+                        <td style={{ padding: '0.6rem' }}>
+                          {item.gender}
+                          <span style={{ display: 'block', fontSize: '0.72rem', color: '#78716c' }}>{item.location_shed}</span>
+                        </td>
+                        <td style={{ padding: '0.6rem' }}>
+                          {adType === 'Ashram Funded' ? (
+                            <span style={{ backgroundColor: '#f5f5f4', color: '#57534e', padding: '0.15rem 0.5rem', borderRadius: '4px', fontSize: '0.75rem', fontWeight: 600 }}>
+                              🏠 Ashram Funded
+                            </span>
+                          ) : (
+                            <div style={{ display: 'flex', flexDirection: 'column', gap: '0.2rem' }}>
+                              <span style={{ backgroundColor: adType === 'Adopted & Taken Home' ? '#dbeafe' : '#fef3c7', color: adType === 'Adopted & Taken Home' ? '#1e40af' : '#92400e', padding: '0.15rem 0.5rem', borderRadius: '4px', fontSize: '0.75rem', fontWeight: 700, width: 'fit-content' }}>
+                                {adType === 'Adopted & Taken Home' ? '🏡 Taken Home' : '🤝 Sponsored'} • {item.sponsor_name}
+                              </span>
+                              <span style={{ fontSize: '0.72rem', color: '#57534e' }}>
+                                Plan: <strong>{item.adoption_duration || 'Active'}</strong>
+                                {item.adoption_end_date ? ` (Till: ${item.adoption_end_date})` : ''}
+                                {item.adopter_phone ? ` • 📞 ${item.adopter_phone}` : ''}
+                              </span>
+                              {animalDonTotal > 0 && (
+                                <span style={{ fontSize: '0.72rem', color: '#15803d', fontWeight: 700 }}>
+                                  💰 Daan Received: ₹{animalDonTotal.toLocaleString('en-IN')}
+                                </span>
+                              )}
+                            </div>
+                          )}
+                        </td>
+                        <td style={{ padding: '0.6rem' }}>
+                          <span style={{ padding: '0.2rem 0.5rem', borderRadius: '9999px', fontSize: '0.75rem', fontWeight: 600, backgroundColor: item.health_status === 'Healthy' ? '#dcfce7' : '#fee2e2', color: item.health_status === 'Healthy' ? '#15803d' : '#b91c1c' }}>
+                            {item.health_status}
+                          </span>
+                        </td>
+                        <td style={{ padding: '0.6rem', textAlign: 'right' }}>
+                          <button onClick={() => {
+                            setEditingAnimalId(item.id);
+                            setTagNumber(item.tag_number);
+                            setName(item.name);
+                            setGender(item.gender);
+                            setLocationShed(item.location_shed);
+                            setHealthStatus(item.health_status);
+                            setAdoptionType(item.adoption_type || (item.sponsor_name ? 'In-Ashram Gau-Dattak' : 'Ashram Funded'));
+                            setAdoptionDuration(item.adoption_duration || '1 Month');
+                            setSponsorName(item.sponsor_name || '');
+                            setAdopterPhone(item.adopter_phone || '');
+                            setAdoptionStartDate(item.adoption_start_date || '');
+                            setAdoptionEndDate(item.adoption_end_date || '');
+                            setMotherTag(item.mother_tag || '');
+                            setShowAnimalModal(true);
+                          }} style={{ marginRight: '0.4rem', padding: '0.25rem 0.5rem', fontSize: '0.75rem', borderRadius: '4px', border: '1px solid #d6d3d1', cursor: 'pointer' }}>Edit</button>
+                          <button onClick={() => handleDeleteAnimal(item)} style={{ padding: '0.25rem 0.5rem', fontSize: '0.75rem', borderRadius: '4px', border: '1px solid #fecaca', backgroundColor: '#fef2f2', color: '#b91c1c', cursor: 'pointer' }}>Delete</button>
+                        </td>
+                      </tr>
+                    );
+                  })}
                 </tbody>
               </table>
             </div>
 
             <div className="block md:hidden" style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem', marginTop: '0.5rem' }}>
-              {cattleList.map(item => (
-                <div key={item.id} style={{ backgroundColor: '#fafaf9', border: '1px solid #e7e5e4', borderRadius: '12px', padding: '1rem', display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                    <span style={{ fontWeight: 800, color: '#b45309', fontSize: '0.95rem' }}>{item.tag_number} - {item.name}</span>
-                    <span style={{ padding: '0.2rem 0.5rem', borderRadius: '9999px', fontSize: '0.7rem', fontWeight: 600, backgroundColor: item.health_status === 'Healthy' ? '#dcfce7' : '#fee2e2', color: item.health_status === 'Healthy' ? '#15803d' : '#b91c1c' }}>
-                      {item.health_status}
-                    </span>
+              {cattleList.map(item => {
+                const animalDonTotal = donationsList
+                  .filter(d => d.cattle_tag === item.tag_number)
+                  .reduce((sum, d) => sum + Number(d.amount || 0), 0);
+                const adType = item.adoption_type || (item.sponsor_name ? 'In-Ashram Gau-Dattak' : 'Ashram Funded');
+
+                return (
+                  <div key={item.id} style={{ backgroundColor: '#fafaf9', border: '1px solid #e7e5e4', borderRadius: '12px', padding: '1rem', display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                      <span style={{ fontWeight: 800, color: '#b45309', fontSize: '0.95rem' }}>{item.tag_number} - {item.name}</span>
+                      <span style={{ padding: '0.2rem 0.5rem', borderRadius: '9999px', fontSize: '0.7rem', fontWeight: 600, backgroundColor: item.health_status === 'Healthy' ? '#dcfce7' : '#fee2e2', color: item.health_status === 'Healthy' ? '#15803d' : '#b91c1c' }}>
+                        {item.health_status}
+                      </span>
+                    </div>
+                    <div style={{ fontSize: '0.85rem', color: '#44403c', display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.25rem' }}>
+                      <div><strong>Category:</strong> {item.gender}</div>
+                      <div><strong>Shed:</strong> {item.location_shed}</div>
+                      <div style={{ gridColumn: 'span 2' }}><strong>Status:</strong> {adType}</div>
+                      {adType !== 'Ashram Funded' && (
+                        <>
+                          <div style={{ gridColumn: 'span 2' }}><strong>Sponsor/Adopter:</strong> {item.sponsor_name} ({item.adoption_duration})</div>
+                          {item.adoption_end_date && <div style={{ gridColumn: 'span 2' }}><strong>Valid Till:</strong> {item.adoption_end_date}</div>}
+                          {animalDonTotal > 0 && <div style={{ gridColumn: 'span 2', color: '#15803d', fontWeight: 700 }}>Daan Received: ₹{animalDonTotal.toLocaleString('en-IN')}</div>}
+                        </>
+                      )}
+                    </div>
+                    <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.5rem', marginTop: '0.5rem', paddingTop: '0.5rem', borderTop: '1px solid #e7e5e4' }}>
+                      <button onClick={() => {
+                        setEditingAnimalId(item.id);
+                        setTagNumber(item.tag_number);
+                        setName(item.name);
+                        setGender(item.gender);
+                        setLocationShed(item.location_shed);
+                        setHealthStatus(item.health_status);
+                        setAdoptionType(item.adoption_type || (item.sponsor_name ? 'In-Ashram Gau-Dattak' : 'Ashram Funded'));
+                        setAdoptionDuration(item.adoption_duration || '1 Month');
+                        setSponsorName(item.sponsor_name || '');
+                        setAdopterPhone(item.adopter_phone || '');
+                        setAdoptionStartDate(item.adoption_start_date || '');
+                        setAdoptionEndDate(item.adoption_end_date || '');
+                        setMotherTag(item.mother_tag || '');
+                        setShowAnimalModal(true);
+                      }} style={{ padding: '0.35rem 0.75rem', fontSize: '0.75rem', borderRadius: '6px', border: '1px solid #d6d3d1', background: '#fff', cursor: 'pointer' }}>Edit</button>
+                      <button onClick={() => handleDeleteAnimal(item)} style={{ padding: '0.35rem 0.75rem', fontSize: '0.75rem', borderRadius: '6px', border: '1px solid #fecaca', backgroundColor: '#fef2f2', color: '#b91c1c', cursor: 'pointer' }}>Delete</button>
+                    </div>
                   </div>
-                  <div style={{ fontSize: '0.85rem', color: '#44403c', display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.25rem' }}>
-                    <div><strong>Category:</strong> {item.gender}</div>
-                    <div><strong>Shed:</strong> {item.location_shed}</div>
-                    <div style={{ gridColumn: 'span 2' }}><strong>Sponsor:</strong> {item.sponsor_name ? item.sponsor_name : '—'}</div>
-                    {item.mother_tag && <div style={{ gridColumn: 'span 2' }}><strong>Mother:</strong> {item.mother_tag}</div>}
-                  </div>
-                  <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.5rem', marginTop: '0.5rem', paddingTop: '0.5rem', borderTop: '1px solid #e7e5e4' }}>
-                    <button onClick={() => { setEditingAnimalId(item.id); setTagNumber(item.tag_number); setName(item.name); setGender(item.gender); setLocationShed(item.location_shed); setHealthStatus(item.health_status); setSponsorName(item.sponsor_name || ''); setMotherTag(item.mother_tag || ''); setShowAnimalModal(true); }} style={{ padding: '0.35rem 0.75rem', fontSize: '0.75rem', borderRadius: '6px', border: '1px solid #d6d3d1', background: '#fff', cursor: 'pointer' }}>Edit</button>
-                    <button onClick={() => handleDeleteAnimal(item)} style={{ padding: '0.35rem 0.75rem', fontSize: '0.75rem', borderRadius: '6px', border: '1px solid #fecaca', backgroundColor: '#fef2f2', color: '#b91c1c', cursor: 'pointer' }}>Delete</button>
-                  </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
           </div>
         )}
@@ -978,7 +1144,7 @@ export default function AdminDashboardPage() {
                 <button onClick={handleExportDonationsCSV} style={{ backgroundColor: '#1e3a8a', color: '#ffffff', fontWeight: 600, fontSize: '0.8rem', padding: '0.5rem 0.9rem', borderRadius: '8px', border: 'none', cursor: 'pointer' }}>
                   📥 Export CSV
                 </button>
-                <button type="button" onClick={() => { setEditingDonationId(null); setDonorName(''); setDonationAmount(''); setDonorPan(''); setDonationTxnRef(''); setDonationDate(''); setPaymentMode('Cash'); setShowDonationModal(true); }} style={{ backgroundColor: '#15803d', color: '#ffffff', fontWeight: 600, fontSize: '0.85rem', padding: '0.5rem 1rem', borderRadius: '8px', border: 'none', cursor: 'pointer' }}>
+                <button type="button" onClick={() => { setEditingDonationId(null); setDonorName(''); setDonationAmount(''); setDonorPan(''); setDonationTxnRef(''); setDonationDate(''); setDonationCattleTag(''); setPaymentMode('Cash'); setShowDonationModal(true); }} style={{ backgroundColor: '#15803d', color: '#ffffff', fontWeight: 600, fontSize: '0.85rem', padding: '0.5rem 1rem', borderRadius: '8px', border: 'none', cursor: 'pointer' }}>
                   + Record Donation
                 </button>
               </div>
@@ -989,6 +1155,7 @@ export default function AdminDashboardPage() {
                   <th style={{ padding: '0.6rem' }}>Date</th>
                   <th style={{ padding: '0.6rem' }}>Receipt #</th>
                   <th style={{ padding: '0.6rem' }}>Donor</th>
+                  <th style={{ padding: '0.6rem' }}>Animal (Dattak)</th>
                   <th style={{ padding: '0.6rem' }}>Amount</th>
                   <th style={{ padding: '0.6rem' }}>Mode & Ref</th>
                   <th style={{ padding: '0.6rem', textAlign: 'right' }}>Actions</th>
@@ -1000,16 +1167,20 @@ export default function AdminDashboardPage() {
                     <td style={{ padding: '0.6rem', color: '#78716c' }}>{d.donation_date || d.created_at?.split('T')[0] || '—'}</td>
                     <td style={{ padding: '0.6rem', fontWeight: 700, color: '#b45309' }}>{d.receipt_number}</td>
                     <td style={{ padding: '0.6rem', fontWeight: 600 }}>{d.donor_name}</td>
+                    <td style={{ padding: '0.6rem' }}>
+                      {d.cattle_tag ? <span style={{ backgroundColor: '#fef3c7', color: '#92400e', padding: '0.15rem 0.45rem', borderRadius: '4px', fontSize: '0.75rem', fontWeight: 700 }}>🐄 {d.cattle_tag}</span> : 'General'}
+                    </td>
                     <td style={{ padding: '0.6rem', fontWeight: 700 }}>₹{Number(d.amount).toLocaleString('en-IN')}</td>
                     <td style={{ padding: '0.6rem' }}>{d.payment_mode} {d.transaction_ref ? `(${d.transaction_ref})` : ''}</td>
                     <td style={{ padding: '0.6rem', textAlign: 'right', whiteSpace: 'nowrap' }}>
-                      <button onClick={() => setReceiptToPrint(d)} style={{ marginRight: '0.3rem', padding: '0.2rem 0.4rem', fontSize: '0.75rem', backgroundColor: '#f0fdf4', color: '#15803d', border: '1px solid #86efac', borderRadius: '4px', fontWeight: 700, cursor: 'pointer' }}>Print</button>
+                      <button onClick={() => handlePrintReceipt(d)} style={{ marginRight: '0.3rem', padding: '0.2rem 0.4rem', fontSize: '0.75rem', backgroundColor: '#f0fdf4', color: '#15803d', border: '1px solid #86efac', borderRadius: '4px', fontWeight: 700, cursor: 'pointer' }}>Print</button>
                       <button onClick={() => {
                         setEditingDonationId(d.id);
                         setDonorName(d.donor_name);
                         setDonationAmount(d.amount);
                         setPaymentMode(d.payment_mode || 'Cash');
                         setDonationTxnRef(d.transaction_ref || '');
+                        setDonationCattleTag(d.cattle_tag || '');
                         setDonorPan('');
                         setDonationDate(d.donation_date || '');
                         setReceiptToPrint(d);
@@ -1029,9 +1200,11 @@ export default function AdminDashboardPage() {
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem', flexWrap: 'wrap', gap: '0.75rem' }}>
               <div>
                 <h2 style={{ fontSize: '1.15rem', fontWeight: 700, margin: 0 }}>Trust Monthly Expenses</h2>
-                <p style={{ margin: '0.15rem 0 0', fontSize: '0.85rem', color: '#15803d', fontWeight: 700 }}>Trust Bank Balance: ₹{trustBankBalance.toLocaleString('en-IN')} | Personal Funds Spent (Mataji/Trustee): ₹{personalExpenses.toLocaleString('en-IN')}</p>
+                <p style={{ margin: '0.15rem 0 0', fontSize: '0.85rem', color: '#15803d', fontWeight: 700 }}>
+                  Trust Bank Balance: ₹{trustBankBalance.toLocaleString('en-IN')} | Personal Funds Spent: ₹{personalExpenses.toLocaleString('en-IN')}
+                </p>
               </div>
-              <button type="button" onClick={() => { setEditingExpenseId(null); setExpenseTitle(''); setExpenseAmount(''); setExpenseCategory('Fodder & Feed'); setExpenseDate(''); setExpensePaymentMode('Cash (Trust Bank)'); setExpenseContributor(''); setExpenseTxnRef(''); setShowExpenseModal(true); }} style={{ backgroundColor: '#c2410c', color: '#ffffff', fontWeight: 600, fontSize: '0.85rem', padding: '0.5rem 1rem', borderRadius: '8px', border: 'none', cursor: 'pointer' }}>
+              <button type="button" onClick={() => { setEditingExpenseId(null); setExpenseTitle(''); setExpenseAmount(''); setExpenseCategory('Fodder & Feed'); setExpenseDate(''); setExpensePaymentMode('Cash'); setExpenseContributor(''); setExpenseTxnRef(''); setShowExpenseModal(true); }} style={{ backgroundColor: '#c2410c', color: '#ffffff', fontWeight: 600, fontSize: '0.85rem', padding: '0.5rem 1rem', borderRadius: '8px', border: 'none', cursor: 'pointer' }}>
                 + Record Expense
               </button>
             </div>
@@ -1056,7 +1229,7 @@ export default function AdminDashboardPage() {
                     <td style={{ padding: '0.6rem' }}>{exp.category}</td>
                     <td style={{ padding: '0.6rem', fontWeight: 700, color: '#b91c1c' }}>₹{Number(exp.amount).toLocaleString('en-IN')}</td>
                     <td style={{ padding: '0.6rem' }}>
-                      <span style={{ padding: '0.15rem 0.45rem', borderRadius: '4px', fontSize: '0.75rem', fontWeight: 600, backgroundColor: exp.payment_mode?.includes('Personal Funds') ? '#fef3c7' : '#f0fdf4', color: exp.payment_mode?.includes('Personal Funds') ? '#92400e' : '#15803d' }}>
+                      <span style={{ padding: '0.15rem 0.45rem', borderRadius: '4px', fontSize: '0.75rem', fontWeight: 600, backgroundColor: exp.payment_mode?.startsWith('Personal Funds') ? '#fef3c7' : '#f0fdf4', color: exp.payment_mode?.startsWith('Personal Funds') ? '#92400e' : '#15803d' }}>
                         {exp.payment_mode || 'Cash'}
                       </span>
                     </td>
@@ -1066,8 +1239,10 @@ export default function AdminDashboardPage() {
                         setExpenseTitle(exp.title);
                         setExpenseCategory(exp.category || 'Fodder & Feed');
                         setExpenseAmount(exp.amount);
-                        setExpensePaymentMode(exp.payment_mode?.startsWith('Personal Funds') ? 'Personal Funds / Trustee (Mataji)' : 'Cash (Trust Bank)');
-                        setExpenseContributor(exp.payment_mode?.startsWith('Personal Funds') ? exp.payment_mode.replace('Personal Funds (', '').replace(')', '') : '');
+                        const isPers = exp.payment_mode?.startsWith('Personal Funds');
+                        setExpensePaymentMode(isPers ? 'Personal Funds' : (exp.payment_mode || 'Cash'));
+                        setExpenseContributor(isPers ? exp.payment_mode.replace('Personal Funds (', '').replace(')', '') : '');
+                        setExpenseTxnRef(!isPers ? (exp.transaction_ref || '') : '');
                         setExpenseDate(exp.expense_date || '');
                         setShowExpenseModal(true);
                       }} style={{ marginRight: '0.3rem', padding: '0.2rem 0.4rem', fontSize: '0.75rem', border: '1px solid #d6d3d1', borderRadius: '4px', background: '#fff', cursor: 'pointer' }}>Edit</button>
@@ -1159,9 +1334,9 @@ export default function AdminDashboardPage() {
             
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '1rem' }}>
               <div style={{ backgroundColor: '#fafaf9', padding: '1.25rem', borderRadius: '12px', border: '1px solid #e7e5e4' }}>
-                <p style={{ fontSize: '0.8rem', color: '#78716c', fontWeight: 600, margin: 0 }}>Total Cattle Protected</p>
+                <p style={{ fontSize: '0.8rem', color: '#78716c', fontWeight: 600, margin: 0 }}>Total Cattle</p>
                 <h3 style={{ fontSize: '1.75rem', fontWeight: 700, color: '#b45309', margin: '0.25rem 0 0' }}>{cattleList.length}</h3>
-                <p style={{ fontSize: '0.75rem', color: '#15803d', margin: '0.3rem 0 0', fontWeight: 600 }}>Healthy: {healthyCount} | Sick: {sickAnimals.length}</p>
+                <p style={{ fontSize: '0.75rem', color: '#15803d', margin: '0.3rem 0 0', fontWeight: 600 }}>Ashram: {ashramFundedCount + sponsoredCount} | Taken Home: {takenHomeCount}</p>
               </div>
               <div style={{ backgroundColor: '#fafaf9', padding: '1.25rem', borderRadius: '12px', border: '1px solid #e7e5e4' }}>
                 <p style={{ fontSize: '0.8rem', color: '#78716c', fontWeight: 600, margin: 0 }}>Total Donations (80G)</p>
@@ -1174,35 +1349,57 @@ export default function AdminDashboardPage() {
                 <p style={{ fontSize: '0.75rem', color: '#c2410c', fontWeight: 600, margin: '0.3rem 0 0' }}>Personal Funds Invested: ₹{personalExpenses.toLocaleString('en-IN')}</p>
               </div>
               <div style={{ backgroundColor: '#fafaf9', padding: '1.25rem', borderRadius: '12px', border: '1px solid #e7e5e4' }}>
-                <p style={{ fontSize: '0.8rem', color: '#78716c', fontWeight: 600, margin: 0 }}>Total Trust Expenses</p>
+                <p style={{ fontSize: '0.8rem', color: '#78716c', fontWeight: 600, margin: 0 }}>Total Expenses</p>
                 <h3 style={{ fontSize: '1.75rem', fontWeight: 700, color: '#c2410c', margin: '0.25rem 0 0' }}>₹{totalExpenses.toLocaleString('en-IN')}</h3>
                 <p style={{ fontSize: '0.75rem', color: '#78716c', margin: '0.3rem 0 0' }}>Total Bills: {expensesList.length}</p>
               </div>
             </div>
 
-            {/* Visual Bar Graphs for Expense Categories */}
-            <div style={{ backgroundColor: '#fafaf9', padding: '1.25rem', borderRadius: '12px', border: '1px solid #e7e5e4' }}>
-              <h3 style={{ fontSize: '1rem', fontWeight: 700, margin: '0 0 1rem 0', color: '#1c1917' }}>📈 Category-wise Expense Breakdown (Bar Graph)</h3>
-              {Object.keys(categoryTotals).length === 0 ? (
-                <p style={{ fontSize: '0.85rem', color: '#78716c' }}>No expenses recorded yet.</p>
-              ) : (
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
-                  {Object.entries(categoryTotals).map(([cat, amt]: [string, any]) => {
-                    const percentage = totalExpenses > 0 ? Math.round((amt / totalExpenses) * 100) : 0;
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', gap: '1.25rem' }}>
+              {/* Pie Chart */}
+              <div style={{ backgroundColor: '#fafaf9', padding: '1.25rem', borderRadius: '12px', border: '1px solid #e7e5e4', display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
+                <h3 style={{ fontSize: '1rem', fontWeight: 700, margin: '0 0 1rem 0', color: '#1c1917', alignSelf: 'flex-start' }}>🥧 Expense Distribution (Pie Chart)</h3>
+                <div style={{ width: '170px', height: '170px', borderRadius: '50%', background: pieGradient, marginBottom: '1rem', boxShadow: '0 2px 8px rgba(0,0,0,0.08)' }} />
+                <div style={{ width: '100%', display: 'flex', flexDirection: 'column', gap: '0.4rem' }}>
+                  {categoryEntries.map(([cat, amt], idx) => {
+                    const pct = totalExpenses > 0 ? Math.round((amt / totalExpenses) * 100) : 0;
                     return (
-                      <div key={cat} style={{ display: 'flex', flexDirection: 'column', gap: '0.25rem' }}>
-                        <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.82rem', fontWeight: 600, color: '#44403c' }}>
-                          <span>{cat}</span>
-                          <span>₹{amt.toLocaleString('en-IN')} ({percentage}%)</span>
-                        </div>
-                        <div style={{ width: '100%', backgroundColor: '#e7e5e4', borderRadius: '9999px', height: '10px', overflow: 'hidden' }}>
-                          <div style={{ width: `${percentage}%`, backgroundColor: '#c2410c', height: '100%', borderRadius: '9999px', transition: 'width 0.5s ease' }}></div>
-                        </div>
+                      <div key={cat} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '0.8rem' }}>
+                        <span style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', fontWeight: 600, color: '#44403c' }}>
+                          <span style={{ width: '10px', height: '10px', borderRadius: '2px', backgroundColor: pieColors[idx % pieColors.length], display: 'inline-block' }} />
+                          {cat}
+                        </span>
+                        <span style={{ fontWeight: 700 }}>{pct}%</span>
                       </div>
                     );
                   })}
                 </div>
-              )}
+              </div>
+
+              {/* Bar Graph */}
+              <div style={{ backgroundColor: '#fafaf9', padding: '1.25rem', borderRadius: '12px', border: '1px solid #e7e5e4' }}>
+                <h3 style={{ fontSize: '1rem', fontWeight: 700, margin: '0 0 1rem 0', color: '#1c1917' }}>📈 Category-wise Expense Breakdown (Bar Graph)</h3>
+                {categoryEntries.length === 0 ? (
+                  <p style={{ fontSize: '0.85rem', color: '#78716c' }}>No expenses recorded yet.</p>
+                ) : (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
+                    {categoryEntries.map(([cat, amt], idx) => {
+                      const percentage = totalExpenses > 0 ? Math.round((amt / totalExpenses) * 100) : 0;
+                      return (
+                        <div key={cat} style={{ display: 'flex', flexDirection: 'column', gap: '0.25rem' }}>
+                          <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.82rem', fontWeight: 600, color: '#44403c' }}>
+                            <span>{cat}</span>
+                            <span>₹{amt.toLocaleString('en-IN')} ({percentage}%)</span>
+                          </div>
+                          <div style={{ width: '100%', backgroundColor: '#e7e5e4', borderRadius: '9999px', height: '10px', overflow: 'hidden' }}>
+                            <div style={{ width: `${percentage}%`, backgroundColor: pieColors[idx % pieColors.length], height: '100%', borderRadius: '9999px', transition: 'width 0.5s ease' }}></div>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
             </div>
           </div>
         )}
@@ -1245,14 +1442,51 @@ export default function AdminDashboardPage() {
       {/* MODALS */}
       {showAnimalModal && (
         <div style={{ position: 'fixed', inset: 0, backgroundColor: 'rgba(0,0,0,0.5)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '1rem', zIndex: 110 }}>
-          <div style={{ backgroundColor: '#ffffff', borderRadius: '16px', maxWidth: '480px', width: '100%', padding: '1.5rem' }}>
-            <h3 style={{ fontSize: '1.2rem', fontWeight: 700, margin: '0 0 1rem 0' }}>{editingAnimalId ? 'Edit Animal & Sponsorship' : 'Enroll Animal'}</h3>
+          <div style={{ backgroundColor: '#ffffff', borderRadius: '16px', maxWidth: '480px', width: '100%', padding: '1.5rem', maxHeight: '90vh', overflowY: 'auto' }}>
+            <h3 style={{ fontSize: '1.2rem', fontWeight: 700, margin: '0 0 1rem 0' }}>{editingAnimalId ? 'Edit Animal & Adoption' : 'Enroll Animal'}</h3>
             <form onSubmit={handleSaveAnimal} style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
               <input required value={tagNumber} onChange={e => setTagNumber(e.target.value)} placeholder="Tag ID *" style={{ padding: '0.55rem', borderRadius: '6px', border: '1px solid #d6d3d1' }} />
               <input required value={name} onChange={e => setName(e.target.value)} placeholder="Name *" style={{ padding: '0.55rem', borderRadius: '6px', border: '1px solid #d6d3d1' }} />
-              <input required value={gender} onChange={e => setGender(e.target.value)} placeholder="Category *" style={{ padding: '0.55rem', borderRadius: '6px', border: '1px solid #d6d3d1' }} />
+              <input required value={gender} onChange={e => setGender(e.target.value)} placeholder="Category (Cow / Calf / Bull) *" style={{ padding: '0.55rem', borderRadius: '6px', border: '1px solid #d6d3d1' }} />
               <input required value={locationShed} onChange={e => setLocationShed(e.target.value)} placeholder="Shed *" style={{ padding: '0.55rem', borderRadius: '6px', border: '1px solid #d6d3d1' }} />
-              <input value={sponsorName} onChange={e => setSponsorName(e.target.value)} placeholder="Gau-Dattak Sponsor Name (Optional)" style={{ padding: '0.55rem', borderRadius: '6px', border: '1px solid #d6d3d1' }} />
+              
+              <div>
+                <label style={{ fontSize: '0.75rem', fontWeight: 700, color: '#57534e' }}>Adoption / Funding Status *</label>
+                <select value={adoptionType} onChange={e => setAdoptionType(e.target.value)} style={{ width: '100%', padding: '0.55rem', borderRadius: '6px', border: '1px solid #d6d3d1', boxSizing: 'border-box' }}>
+                  <option value="Ashram Funded">Ashram Funded (No Sponsor)</option>
+                  <option value="In-Ashram Gau-Dattak">In-Ashram Gau-Dattak (Sponsored in Ashram)</option>
+                  <option value="Adopted & Taken Home">Adopted & Taken Home (Outside Ashram)</option>
+                </select>
+              </div>
+
+              {adoptionType !== 'Ashram Funded' && (
+                <div style={{ backgroundColor: '#fafaf9', padding: '0.75rem', borderRadius: '8px', border: '1px solid #e7e5e4', display: 'flex', flexDirection: 'column', gap: '0.6rem' }}>
+                  <div>
+                    <label style={{ fontSize: '0.72rem', fontWeight: 700, color: '#57534e' }}>Adoption Plan Duration *</label>
+                    <select value={adoptionDuration} onChange={e => setAdoptionDuration(e.target.value)} style={{ width: '100%', padding: '0.5rem', borderRadius: '6px', border: '1px solid #d6d3d1', boxSizing: 'border-box' }}>
+                      <option value="1 Week">1 Week</option>
+                      <option value="1 Month">1 Month</option>
+                      <option value="3 Months">3 Months</option>
+                      <option value="6 Months">6 Months</option>
+                      <option value="1 Year">1 Year</option>
+                      <option value="Permanent / Lifetime">Permanent / Lifetime</option>
+                    </select>
+                  </div>
+                  <input required value={sponsorName} onChange={e => setSponsorName(e.target.value)} placeholder="Sponsor / Adopter Full Name *" style={{ padding: '0.5rem', borderRadius: '6px', border: '1px solid #d6d3d1' }} />
+                  <input value={adopterPhone} onChange={e => setAdopterPhone(e.target.value)} placeholder="Adopter Mobile Number (Optional)" style={{ padding: '0.5rem', borderRadius: '6px', border: '1px solid #d6d3d1' }} />
+                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.5rem' }}>
+                    <div>
+                      <label style={{ fontSize: '0.7rem', fontWeight: 700, color: '#57534e' }}>Start Date</label>
+                      <input type="date" value={adoptionStartDate} onChange={e => setAdoptionStartDate(e.target.value)} style={{ width: '100%', padding: '0.45rem', borderRadius: '6px', border: '1px solid #d6d3d1', boxSizing: 'border-box' }} />
+                    </div>
+                    <div>
+                      <label style={{ fontSize: '0.7rem', fontWeight: 700, color: '#57534e' }}>Renewal / End Date</label>
+                      <input type="date" value={adoptionEndDate} onChange={e => setAdoptionEndDate(e.target.value)} style={{ width: '100%', padding: '0.45rem', borderRadius: '6px', border: '1px solid #d6d3d1', boxSizing: 'border-box' }} />
+                    </div>
+                  </div>
+                </div>
+              )}
+
               <select value={healthStatus} onChange={e => setHealthStatus(e.target.value)} style={{ padding: '0.55rem', borderRadius: '6px', border: '1px solid #d6d3d1' }}>
                 <option value="Healthy">Healthy</option>
                 <option value="Under Treatment">Under Treatment</option>
@@ -1380,6 +1614,17 @@ export default function AdminDashboardPage() {
                 <input type="date" required value={donationDate} onChange={e => setDonationDate(e.target.value)} style={{ width: '100%', padding: '0.55rem', borderRadius: '6px', border: '1px solid #d6d3d1', boxSizing: 'border-box' }} />
               </div>
               <input required value={donorName} onChange={e => setDonorName(e.target.value)} placeholder="Donor Name *" style={{ padding: '0.55rem', borderRadius: '6px', border: '1px solid #d6d3d1' }} />
+              <div>
+                <label style={{ fontSize: '0.75rem', fontWeight: 700, color: '#57534e' }}>For Specific Animal / Gau-Dattak (Optional)</label>
+                <select value={donationCattleTag} onChange={e => setDonationCattleTag(e.target.value)} style={{ width: '100%', padding: '0.55rem', borderRadius: '6px', border: '1px solid #d6d3d1', boxSizing: 'border-box' }}>
+                  <option value="">-- General Trust Donation (All Animals) --</option>
+                  {cattleList.map(c => (
+                    <option key={c.id} value={c.tag_number}>
+                      {c.tag_number} - {c.name} {c.sponsor_name ? `(Sponsored by: ${c.sponsor_name})` : ''}
+                    </option>
+                  ))}
+                </select>
+              </div>
               <input value={donorPan} onChange={e => setDonorPan(e.target.value)} placeholder="PAN Number (For 80G)" style={{ padding: '0.55rem', borderRadius: '6px', border: '1px solid #d6d3d1', textTransform: 'uppercase' }} />
               <input type="number" required value={donationAmount} onChange={e => setDonationAmount(e.target.value)} placeholder="Amount (₹) *" style={{ padding: '0.55rem', borderRadius: '6px', border: '1px solid #d6d3d1' }} />
               <select value={paymentMode} onChange={e => setPaymentMode(e.target.value)} style={{ padding: '0.55rem', borderRadius: '6px', border: '1px solid #d6d3d1' }}>
@@ -1425,16 +1670,20 @@ export default function AdminDashboardPage() {
               <div>
                 <label style={{ fontSize: '0.75rem', fontWeight: 700, color: '#57534e' }}>Paid From (Source) *</label>
                 <select value={expensePaymentMode} onChange={e => setExpensePaymentMode(e.target.value)} style={{ width: '100%', padding: '0.55rem', borderRadius: '6px', border: '1px solid #d6d3d1', boxSizing: 'border-box' }}>
-                  <option value="Cash (Trust Bank)">Cash / Bank (Trust Funds)</option>
-                  <option value="Personal Funds / Trustee (Mataji)">Personal Funds / Trustee (Mataji)</option>
+                  <option value="Cash">Cash</option>
+                  <option value="Personal Funds">Personal Funds</option>
                   <option value="UPI">UPI</option>
+                  <option value="Card">Card</option>
                   <option value="Cheque">Cheque</option>
                 </select>
               </div>
-              {expensePaymentMode === 'Personal Funds / Trustee (Mataji)' && (
-                <input required value={expenseContributor} onChange={e => setExpenseContributor(e.target.value)} placeholder="Trustee / Mataji Name (e.g. Mataji) *" style={{ padding: '0.55rem', borderRadius: '6px', border: '1px solid #d6d3d1' }} />
+              {expensePaymentMode === 'Personal Funds' && (
+                <div>
+                  <label style={{ fontSize: '0.75rem', fontWeight: 700, color: '#57534e' }}>Name of Trustee (Kisne Kiya) *</label>
+                  <input required value={expenseContributor} onChange={e => setExpenseContributor(e.target.value)} placeholder="Enter Name (e.g. Mataji) *" style={{ width: '100%', padding: '0.55rem', borderRadius: '6px', border: '1px solid #d6d3d1', boxSizing: 'border-box' }} />
+                </div>
               )}
-              {expensePaymentMode !== 'Cash (Trust Bank)' && expensePaymentMode !== 'Personal Funds / Trustee (Mataji)' && (
+              {expensePaymentMode !== 'Cash' && expensePaymentMode !== 'Personal Funds' && (
                 <input required value={expenseTxnRef} onChange={e => setExpenseTxnRef(e.target.value)} placeholder="Transaction Reference Number *" style={{ padding: '0.55rem', borderRadius: '6px', border: '1px solid #d6d3d1' }} />
               )}
               <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.5rem', marginTop: '0.5rem' }}>
@@ -1525,34 +1774,6 @@ export default function AdminDashboardPage() {
                 <button type="submit" style={{ padding: '0.5rem 1.2rem', borderRadius: '6px', border: 'none', backgroundColor: '#c2410c', color: '#fff', fontWeight: 700 }}>Reset</button>
               </div>
             </form>
-          </div>
-        </div>
-      )}
-
-      {receiptToPrint && (
-        <div style={{ position: 'fixed', inset: 0, backgroundColor: 'rgba(0,0,0,0.6)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '1rem', zIndex: 200 }}>
-          <div id="printable-receipt" style={{ backgroundColor: '#fff', borderRadius: '12px', maxWidth: '600px', width: '100%', padding: '2rem', border: '2px solid #b45309' }}>
-            <h2 style={{ textAlign: 'center', color: '#b45309', margin: '0 0 1rem 0' }}>MAIYA JASHODA GAUV SEVA TRUST</h2>
-            <hr style={{ border: '0.5px solid #e7e5e4', margin: '1rem 0' }} />
-            <p style={{ margin: '0.4rem 0' }}><strong>Receipt No:</strong> {receiptToPrint.receipt_number}</p>
-            <p style={{ margin: '0.4rem 0' }}><strong>Date:</strong> {receiptToPrint.donation_date || receiptToPrint.created_at?.split('T')[0] || '—'}</p>
-            <p style={{ margin: '0.4rem 0' }}><strong>Donor Name:</strong> {receiptToPrint.donor_name}</p>
-            <p style={{ margin: '0.4rem 0' }}><strong>Amount:</strong> ₹{Number(receiptToPrint.amount).toLocaleString('en-IN')}</p>
-            <p style={{ margin: '0.4rem 0' }}><strong>Payment Mode:</strong> {receiptToPrint.payment_mode} {receiptToPrint.transaction_ref ? `(${receiptToPrint.transaction_ref})` : ''}</p>
-            <p style={{ margin: '0.4rem 0', fontSize: '0.85rem', color: '#57534e' }}><strong>Details:</strong> {receiptToPrint.purpose}</p>
-            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.5rem', marginTop: '1.5rem' }} className="no-print">
-              <button onClick={() => setReceiptToPrint(null)} style={{ padding: '0.5rem 1rem', borderRadius: '6px', border: '1px solid #d6d3d1', background: '#fff', cursor: 'pointer' }}>Close</button>
-              <button onClick={() => {
-                const printContents = document.getElementById('printable-receipt')?.innerHTML;
-                const originalContents = document.body.innerHTML;
-                if (printContents) {
-                  document.body.innerHTML = printContents;
-                  window.print();
-                  document.body.innerHTML = originalContents;
-                  window.location.reload();
-                }
-              }} style={{ padding: '0.5rem 1.2rem', backgroundColor: '#15803d', color: '#fff', border: 'none', borderRadius: '6px', fontWeight: 600, cursor: 'pointer' }}>Print Receipt</button>
-            </div>
           </div>
         </div>
       )}

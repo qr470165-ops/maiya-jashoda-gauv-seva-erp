@@ -3,13 +3,12 @@
 import { useEffect, useState } from 'react';
 import { supabase } from '@/lib/supabase';
 
-export default function AdminDashboardPage() {
+export default function TrusteeDashboardPage() {
   const [profile, setProfile] = useState<any>(null);
-  const [trustees, setTrustees] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
 
-  const [activeTab, setActiveTab] = useState<'cattle' | 'medical' | 'gavyam' | 'inventory' | 'donations' | 'expenses' | 'staff' | 'docs' | 'reports' | 'users'>('cattle');
+  const [activeTab, setActiveTab] = useState<string>('cattle');
 
   const [cattleList, setCattleList] = useState<any[]>([]);
   const [showAnimalModal, setShowAnimalModal] = useState(false);
@@ -20,7 +19,12 @@ export default function AdminDashboardPage() {
   const [gender, setGender] = useState('Cow');
   const [healthStatus, setHealthStatus] = useState('Healthy');
   const [locationShed, setLocationShed] = useState('Main Shelter');
+  const [adoptionType, setAdoptionType] = useState('Ashram Funded');
+  const [adoptionDuration, setAdoptionDuration] = useState('1 Month');
   const [sponsorName, setSponsorName] = useState('');
+  const [adopterPhone, setAdopterPhone] = useState('');
+  const [adoptionStartDate, setAdoptionStartDate] = useState('');
+  const [adoptionEndDate, setAdoptionEndDate] = useState('');
   const [motherTag, setMotherTag] = useState('');
 
   const [medicalRecords, setMedicalRecords] = useState<any[]>([]);
@@ -44,7 +48,6 @@ export default function AdminDashboardPage() {
   const [gavyamNotes, setGavyamNotes] = useState('');
 
   const [inventoryList, setInventoryList] = useState<any[]>([]);
-  const [inventoryLogs, setInventoryLogs] = useState<any[]>([]);
   const [showItemModal, setShowItemModal] = useState(false);
   const [showStockLogModal, setShowStockLogModal] = useState(false);
   const [selectedItem, setSelectedItem] = useState<any>(null);
@@ -67,7 +70,7 @@ export default function AdminDashboardPage() {
   const [donationTxnRef, setDonationTxnRef] = useState('');
   const [donorPan, setDonorPan] = useState('');
   const [donationDate, setDonationDate] = useState('');
-  const [donationPurpose, setDonationPurpose] = useState('General Gau Seva (12A & 80G Eligible)');
+  const [donationCattleTag, setDonationCattleTag] = useState('');
 
   const [expensesList, setExpensesList] = useState<any[]>([]);
   const [showExpenseModal, setShowExpenseModal] = useState(false);
@@ -76,6 +79,7 @@ export default function AdminDashboardPage() {
   const [expenseCategory, setExpenseCategory] = useState('Fodder & Feed');
   const [expenseAmount, setExpenseAmount] = useState('');
   const [expensePaymentMode, setExpensePaymentMode] = useState('Cash');
+  const [expenseContributor, setExpenseContributor] = useState('');
   const [expenseTxnRef, setExpenseTxnRef] = useState('');
   const [expensePaidTo, setExpensePaidTo] = useState('');
   const [expenseBillNo, setExpenseBillNo] = useState('');
@@ -98,66 +102,32 @@ export default function AdminDashboardPage() {
   const [docExpiry, setDocExpiry] = useState('');
   const [docUrl, setDocUrl] = useState('');
 
-  const [userList, setUserList] = useState<any[]>([]);
-  const [showUserModal, setShowUserModal] = useState(false);
-  const [showEditUserModal, setShowEditUserModal] = useState(false);
-  const [showResetPwModal, setShowResetPwModal] = useState(false);
-  const [newUserName, setNewUserName] = useState('');
-  const [newUserId, setNewUserId] = useState('');
-  const [newUserPassword, setNewUserPassword] = useState('');
-  const [newUserRole, setNewUserRole] = useState<'admin' | 'user'>('user');
-  const [newUserModules, setNewUserModules] = useState<string[]>(['cattle', 'medical', 'gavyam', 'inventory', 'donations', 'expenses', 'staff', 'docs', 'reports']);
-  const [selectedUserToEdit, setSelectedUserToEdit] = useState<any | null>(null);
-  const [editUserName, setEditUserName] = useState('');
-  const [editUserRole, setEditUserRole] = useState<'admin' | 'user'>('admin');
-  const [editUserModules, setEditUserModules] = useState<string[]>([]);
-  const [resetPwInput, setResetPwInput] = useState('');
-
-  async function refreshProfiles(currentFallbackProfile?: any) {
-    try {
-      const { data: rpcJson } = await supabase.rpc('get_all_trustees');
-      if (Array.isArray(rpcJson) && rpcJson.length > 0) {
-        setUserList(rpcJson);
-        setTrustees(rpcJson);
-        return rpcJson;
-      }
-    } catch (e) {}
-
-    const { data: directProfiles } = await supabase
-      .from('profiles')
-      .select('id, full_name, trustee_id, role, assigned_modules');
-
-    if (directProfiles && directProfiles.length > 0) {
-      setUserList(directProfiles);
-      setTrustees(directProfiles);
-      return directProfiles;
-    }
-
-    if (currentFallbackProfile) {
-      setUserList([currentFallbackProfile]);
-      setTrustees([currentFallbackProfile]);
-    }
-    return [];
-  }
-
-  async function loadAdminData() {
+  async function loadTrusteeData() {
     const { data: { user } } = await supabase.auth.getUser();
     if (!user) {
       window.location.href = '/';
       return;
     }
 
-    const emailPrefix = user.email?.split('@')[0]?.toUpperCase() || 'SUPERADMIN';
+    const emailPrefix = user.email?.split('@')[0]?.toUpperCase() || 'TRUSTEE';
+    const { data: allProfiles } = await supabase.from('profiles').select('*');
+    const userProfile = allProfiles?.find((t: any) => t.id === user.id) || allProfiles?.find((t: any) => t.trustee_id === emailPrefix);
+
+    const defaultTrusteeModules = ['cattle', 'medical', 'gavyam', 'inventory', 'donations', 'expenses', 'staff', 'docs', 'reports'];
+    const finalModules = Array.isArray(userProfile?.assigned_modules) && userProfile.assigned_modules.length > 0
+      ? userProfile.assigned_modules.filter((m: string) => m !== 'users' && m !== 'tasks')
+      : defaultTrusteeModules;
+
     const currentProfile = {
       id: user.id,
-      full_name: user.email === 'sushanto@maiyajashoda.org' ? 'Sushanto Chakraborty' : (user.email === 'balvirgiri@maiyajashoda.org' ? 'Balvir Giri' : 'Trust Super Admin'),
-      role: 'admin',
-      trustee_id: emailPrefix,
-      assigned_modules: ['cattle', 'medical', 'gavyam', 'inventory', 'donations', 'expenses', 'staff', 'docs', 'reports', 'users']
+      full_name: userProfile?.full_name || user.email?.split('@')[0] || 'Trustee',
+      trustee_id: userProfile?.trustee_id || emailPrefix,
+      role: 'user',
+      assigned_modules: finalModules
     };
-    setProfile(currentProfile);
 
-    await refreshProfiles(currentProfile);
+    setProfile(currentProfile);
+    setActiveTab(prev => (prev && finalModules.includes(prev) ? prev : finalModules[0]));
 
     const { data: cattle } = await supabase.from('cattle').select('*').order('created_at', { ascending: false });
     setCattleList(cattle || []);
@@ -173,9 +143,6 @@ export default function AdminDashboardPage() {
 
     const { data: inv } = await supabase.from('inventory').select('*').order('item_name', { ascending: true });
     setInventoryList(inv || []);
-
-    const { data: invLogs } = await supabase.from('inventory_logs').select('*, inventory(item_name, unit)').order('logged_at', { ascending: false }).limit(25);
-    setInventoryLogs(invLogs || []);
 
     const { data: dons } = await supabase.from('donations').select('*').order('id', { ascending: false });
     setDonationsList(dons || []);
@@ -193,7 +160,7 @@ export default function AdminDashboardPage() {
   }
 
   useEffect(() => {
-    loadAdminData();
+    loadTrusteeData();
   }, []);
 
   async function handleSaveAnimal(e: React.FormEvent) {
@@ -201,37 +168,49 @@ export default function AdminDashboardPage() {
     if (!tagNumber || !name) return;
     setSubmitting(true);
 
+    const isFundedByAshram = adoptionType === 'Ashram Funded';
     const payload: any = {
       tag_number: tagNumber.trim(),
       name: name.trim(),
       breed,
       gender,
       health_status: healthStatus,
-      location_shed: locationShed,
-      sponsor_name: sponsorName.trim() || null,
+      location_shed: adoptionType === 'Adopted & Taken Home' ? 'Adopter Home / Farm' : locationShed,
+      adoption_type: adoptionType,
+      adoption_duration: isFundedByAshram ? null : adoptionDuration,
+      sponsor_name: isFundedByAshram ? null : (sponsorName.trim() || null),
+      adopter_phone: isFundedByAshram ? null : (adopterPhone.trim() || null),
+      adoption_start_date: isFundedByAshram ? null : (adoptionStartDate || null),
+      adoption_end_date: isFundedByAshram ? null : (adoptionEndDate || null),
       mother_tag: motherTag.trim() || null,
     };
 
+    let error = null;
     if (editingAnimalId) {
-      await supabase.from('cattle').update(payload).eq('id', editingAnimalId);
+      const res = await supabase.from('cattle').update(payload).eq('id', editingAnimalId);
+      error = res.error;
     } else {
-      await supabase.from('cattle').insert([payload]);
+      const res = await supabase.from('cattle').insert([payload]);
+      error = res.error;
     }
 
-    setShowAnimalModal(false);
-    setEditingAnimalId(null);
-    setTagNumber('');
-    setName('');
-    setSponsorName('');
-    setMotherTag('');
-    await loadAdminData();
+    if (error) {
+      alert('Error saving animal: ' + error.message);
+    } else {
+      setShowAnimalModal(false);
+      setEditingAnimalId(null);
+      setTagNumber('');
+      setName('');
+      setAdoptionType('Ashram Funded');
+      setAdoptionDuration('1 Month');
+      setSponsorName('');
+      setAdopterPhone('');
+      setAdoptionStartDate('');
+      setAdoptionEndDate('');
+      setMotherTag('');
+      await loadTrusteeData();
+    }
     setSubmitting(false);
-  }
-
-  async function handleDeleteAnimal(item: any) {
-    if (!window.confirm(`Kya aap "${item.name}" (${item.tag_number}) ko remove karna chahte hain?`)) return;
-    await supabase.from('cattle').delete().eq('id', item.id);
-    await loadAdminData();
   }
 
   async function handleSaveMedical(e: React.FormEvent) {
@@ -252,20 +231,14 @@ export default function AdminDashboardPage() {
     setShowMedicalModal(false);
     setCondition('');
     setTreatmentDetails('');
-    await loadAdminData();
+    await loadTrusteeData();
     setSubmitting(false);
-  }
-
-  async function handleDeleteMedical(id: string) {
-    if (!window.confirm('Kya aap is medical entry ko delete karna chahte hain?')) return;
-    await supabase.from('medical_records').delete().eq('id', id);
-    await loadAdminData();
   }
 
   async function handleMarkRecovered(rec: any) {
     await supabase.from('medical_records').update({ status: 'Recovered' }).eq('id', rec.id);
     await supabase.from('cattle').update({ health_status: 'Healthy' }).eq('id', rec.cattle_id);
-    await loadAdminData();
+    await loadTrusteeData();
   }
 
   async function handleSaveVaccine(e: React.FormEvent) {
@@ -289,20 +262,14 @@ export default function AdminDashboardPage() {
       setVacCattleTag('');
       setCustomVaccine('');
       setVacDueDate('');
-      await loadAdminData();
+      await loadTrusteeData();
     }
     setSubmitting(false);
   }
 
-  async function handleDeleteVaccine(id: string) {
-    if (!window.confirm('Kya aap is vaccine schedule ko delete karna chahte hain?')) return;
-    await supabase.from('vaccinations').delete().eq('id', id);
-    await loadAdminData();
-  }
-
   async function handleCompleteVaccine(v: any) {
     await supabase.from('vaccinations').update({ status: 'Completed' }).eq('id', v.id);
-    await loadAdminData();
+    await loadTrusteeData();
   }
 
   async function handleSaveGavyam(e: React.FormEvent) {
@@ -319,7 +286,7 @@ export default function AdminDashboardPage() {
     setEveningMilk('');
     setCalfMilk('');
     setGavyamNotes('');
-    await loadAdminData();
+    await loadTrusteeData();
     setSubmitting(false);
   }
 
@@ -348,7 +315,7 @@ export default function AdminDashboardPage() {
     setNewItemName('');
     setNewItemQty('');
     setShowItemModal(false);
-    await loadAdminData();
+    await loadTrusteeData();
     setSubmitting(false);
   }
 
@@ -370,7 +337,7 @@ export default function AdminDashboardPage() {
     setShowStockLogModal(false);
     setLogQty('');
     setLogNotes('');
-    await loadAdminData();
+    await loadTrusteeData();
     setSubmitting(false);
   }
 
@@ -381,6 +348,7 @@ export default function AdminDashboardPage() {
     setSubmitting(true);
 
     const receipt = editingDonationId ? receiptToPrint?.receipt_number : `MJGST-2026-${Math.floor(1000 + Math.random() * 9000)}`;
+    const animalTagLabel = donationCattleTag ? ` | Gau-Dattak Animal: ${donationCattleTag}` : '';
 
     const payload: any = {
       donor_name: donorName.trim(),
@@ -388,7 +356,8 @@ export default function AdminDashboardPage() {
       payment_mode: paymentMode,
       transaction_ref: paymentMode !== 'Cash' ? donationTxnRef.trim() : null,
       receipt_number: receipt,
-      purpose: `General Gau Seva | PAN: ${donorPan ? donorPan.toUpperCase() : 'N/A'} (12A & 80G Certified)`,
+      cattle_tag: donationCattleTag || null,
+      purpose: `General Gau Seva${animalTagLabel} | PAN: ${donorPan ? donorPan.toUpperCase() : 'N/A'} (12A & 80G Certified)`,
       donation_date: donationDate || new Date().toISOString().split('T')[0]
     };
 
@@ -411,22 +380,17 @@ export default function AdminDashboardPage() {
       setDonationTxnRef('');
       setDonorPan('');
       setDonationDate('');
+      setDonationCattleTag('');
       setPaymentMode('Cash');
-      await loadAdminData();
+      await loadTrusteeData();
     }
     setSubmitting(false);
   }
 
-  async function handleDeleteDonation(id: string) {
-    if (!window.confirm('Kya aap is donation entry ko delete karna chahte hain?')) return;
-    await supabase.from('donations').delete().eq('id', id);
-    await loadAdminData();
-  }
-
   function handleExportDonationsCSV() {
-    const headers = ['Receipt_No,Donor_Name,Amount_INR,Payment_Mode,Reference,Details_PAN_80G,Date'];
+    const headers = ['Receipt_No,Donor_Name,Amount_INR,Payment_Mode,Reference,Animal_Tag,Details_PAN_80G,Date'];
     const rows = donationsList.map(d =>
-      `"${d.receipt_number}","${d.donor_name}",${d.amount},"${d.payment_mode}","${d.transaction_ref || ''}","${(d.purpose || '').replace(/"/g, '""')}","${d.donation_date || d.created_at?.split('T')[0] || ''}"`
+      `"${d.receipt_number}","${d.donor_name}",${d.amount},"${d.payment_mode}","${d.transaction_ref || ''}","${d.cattle_tag || ''}","${(d.purpose || '').replace(/"/g, '""')}","${d.donation_date || d.created_at?.split('T')[0] || ''}"`
     );
     const csvContent = 'data:text/csv;charset=utf-8,' + [headers, ...rows].join('\n');
     const encodedUri = encodeURI(csvContent);
@@ -444,12 +408,19 @@ export default function AdminDashboardPage() {
     if (!expenseTitle || isNaN(amt) || amt <= 0) return;
     setSubmitting(true);
 
+    const isPersonal = expensePaymentMode === 'Personal Funds';
+    const finalMode = isPersonal
+      ? `Personal Funds (${expenseContributor.trim() || 'Trustee'})`
+      : expensePaymentMode;
+
     const payload: any = {
       title: expenseTitle.trim(),
       category: expenseCategory,
       amount: amt,
-      payment_mode: expensePaymentMode,
-      transaction_ref: expensePaymentMode !== 'Cash' ? expenseTxnRef.trim() : null,
+      payment_mode: finalMode,
+      transaction_ref: isPersonal
+        ? (expenseContributor.trim() || null)
+        : (expensePaymentMode !== 'Cash' ? expenseTxnRef.trim() : null),
       paid_to: expensePaidTo.trim(),
       bill_number: expenseBillNo.trim() || null,
       expense_date: expenseDate || new Date().toISOString().split('T')[0]
@@ -473,19 +444,14 @@ export default function AdminDashboardPage() {
       setExpenseAmount('');
       setExpenseCategory('Fodder & Feed');
       setExpenseDate('');
+      setExpenseContributor('');
       setExpenseTxnRef('');
       setExpensePaidTo('');
       setExpenseBillNo('');
       setExpensePaymentMode('Cash');
-      await loadAdminData();
+      await loadTrusteeData();
     }
     setSubmitting(false);
-  }
-
-  async function handleDeleteExpense(id: string) {
-    if (!window.confirm('Kya aap is expense record ko delete karna chahte hain?')) return;
-    await supabase.from('expenses').delete().eq('id', id);
-    await loadAdminData();
   }
 
   async function handleSaveStaff(e: React.FormEvent) {
@@ -521,15 +487,9 @@ export default function AdminDashboardPage() {
       setStaffSalary('');
       setStaffAdvance('0');
       setStaffAdvanceNotes('');
-      await loadAdminData();
+      await loadTrusteeData();
     }
     setSubmitting(false);
-  }
-
-  async function handleDeleteStaff(id: string) {
-    if (!window.confirm('Kya aap is sevadar ko delete karna chahte hain?')) return;
-    await supabase.from('sevadars').delete().eq('id', id);
-    await loadAdminData();
   }
 
   async function handleSaveDoc(e: React.FormEvent) {
@@ -553,94 +513,93 @@ export default function AdminDashboardPage() {
       setDocNumber('');
       setDocExpiry('');
       setDocUrl('');
-      await loadAdminData();
+      await loadTrusteeData();
     }
     setSubmitting(false);
   }
 
-  async function handleCreateUser(e: React.FormEvent) {
-    e.preventDefault();
-    const cleanUserId = newUserId.trim();
-    if (!newUserName.trim() || !cleanUserId || !newUserPassword.trim()) return;
-    setSubmitting(true);
-
-    const { data: res, error: rpcError } = await supabase.rpc('admin_create_user', {
-      new_username: newUserName.trim(),
-      new_user_id: cleanUserId,
-      new_password: newUserPassword.trim(),
-      new_role: newUserRole,
-      new_modules: newUserModules
-    });
-
-    if (rpcError || (res && !res.success)) {
-      alert('Error: ' + (rpcError?.message || res?.error));
-      setSubmitting(false);
+  function handlePrintReceipt(rec: any) {
+    const printWin = window.open('', '_blank', 'width=800,height=650');
+    if (!printWin) {
+      window.print();
       return;
     }
-
-    setShowUserModal(false);
-    setNewUserName('');
-    setNewUserId('');
-    setNewUserPassword('');
-    await refreshProfiles(profile);
-    setSubmitting(false);
-    alert(`User ID "${cleanUserId.toUpperCase()}" successfully create ho gaya!`);
+    printWin.document.write(`
+      <html>
+        <head>
+          <title>80G Receipt - ${rec.receipt_number}</title>
+          <style>
+            body { font-family: Arial, sans-serif; padding: 30px; color: #1c1917; }
+            .box { border: 2px solid #b45309; border-radius: 12px; padding: 24px; max-width: 650px; margin: auto; }
+            h2 { text-align: center; color: #b45309; margin: 0 0 6px; }
+            p.sub { text-align: center; font-size: 12px; color: #57534e; margin: 0 0 16px; }
+            hr { border: none; border-top: 1px solid #e7e5e4; margin: 16px 0; }
+            .row { margin: 8px 0; font-size: 14px; }
+            .footer { margin-top: 28px; display: flex; justify-content: space-between; font-size: 12px; color: #57534e; }
+          </style>
+        </head>
+        <body>
+          <div class="box">
+            <h2>MAIYA JASHODA GAUV SEVA TRUST</h2>
+            <p class="sub">Reg. No. E/24938/Ahmedabad &bull; Hansol, Ahmedabad, Gujarat</p>
+            <hr />
+            <div class="row"><strong>Receipt No:</strong> ${rec.receipt_number}</div>
+            <div class="row"><strong>Date:</strong> ${rec.donation_date || rec.created_at?.split('T')[0] || '—'}</div>
+            <div class="row"><strong>Donor Name:</strong> ${rec.donor_name}</div>
+            <div class="row"><strong>Amount Received:</strong> ₹${Number(rec.amount).toLocaleString('en-IN')}/-</div>
+            <div class="row"><strong>Payment Mode:</strong> ${rec.payment_mode} ${rec.transaction_ref ? `(${rec.transaction_ref})` : ''}</div>
+            ${rec.cattle_tag ? `<div class="row"><strong>Gau-Dattak Animal Tag:</strong> ${rec.cattle_tag}</div>` : ''}
+            <div class="row"><strong>Purpose & 80G Details:</strong> ${rec.purpose || 'General Gau Seva'}</div>
+            <div class="footer">
+              <span>Thank you for your Gau Seva!</span>
+              <span>Authorized Signatory</span>
+            </div>
+          </div>
+          <script>window.onload = function() { window.print(); window.close(); };</script>
+        </body>
+      </html>
+    `);
+    printWin.document.close();
   }
 
-  function handleOpenEditUser(u: any) {
-    setSelectedUserToEdit(u);
-    setEditUserName(u.full_name || '');
-    setEditUserRole(u.role === 'super_admin' || u.role === 'admin' ? 'admin' : 'user');
-    setEditUserModules(u.assigned_modules || ['cattle', 'medical', 'gavyam', 'inventory', 'donations', 'expenses', 'staff', 'docs', 'reports']);
-    setShowEditUserModal(true);
-  }
-
-  async function handleSaveEditUser(e: React.FormEvent) {
-    e.preventDefault();
-    if (!selectedUserToEdit || !editUserName.trim()) return;
-    setSubmitting(true);
-
-    await supabase.rpc('admin_update_profile', {
-      target_profile_id: selectedUserToEdit.id,
-      new_name: editUserName.trim(),
-      new_role: editUserRole,
-      new_modules: editUserModules
-    });
-
-    setShowEditUserModal(false);
-    await refreshProfiles(profile);
-    setSubmitting(false);
-  }
-
-  async function handleSaveResetPassword(e: React.FormEvent) {
-    e.preventDefault();
-    if (!selectedUserToEdit || !resetPwInput.trim()) return;
-    setSubmitting(true);
-
-    await supabase.rpc('admin_reset_password', {
-      target_user_id: selectedUserToEdit.trustee_id,
-      new_password: resetPwInput.trim()
-    });
-
-    setShowResetPwModal(false);
-    setResetPwInput('');
-    setSubmitting(false);
-    alert('Password reset successfully!');
-  }
-
+  const assignedModules: string[] = profile?.assigned_modules || ['cattle', 'medical', 'gavyam', 'inventory', 'donations', 'expenses', 'staff', 'docs', 'reports'];
   const sickAnimals = cattleList.filter(c => c.health_status === 'Under Treatment' || c.health_status === 'Critical');
-  const healthyCount = cattleList.filter(c => c.health_status === 'Healthy').length;
+  const ashramFundedCount = cattleList.filter(c => !c.adoption_type || c.adoption_type === 'Ashram Funded').length;
+  const sponsoredCount = cattleList.filter(c => c.adoption_type === 'In-Ashram Gau-Dattak').length;
+  const takenHomeCount = cattleList.filter(c => c.adoption_type === 'Adopted & Taken Home').length;
+
   const lowStockCount = inventoryList.filter(i => Number(i.quantity) <= Number(i.min_alert_threshold)).length;
   const totalDonations = donationsList.reduce((s, d) => s + Number(d.amount || 0), 0);
   const totalExpenses = expensesList.reduce((s, e) => s + Number(e.amount || 0), 0);
-  const netTrustBalance = totalDonations - totalExpenses;
+
+  const personalExpenses = expensesList.filter(e => e.payment_mode?.startsWith('Personal Funds')).reduce((s, e) => s + Number(e.amount || 0), 0);
+  const bankExpenses = totalExpenses - personalExpenses;
+  const trustBankBalance = totalDonations - bankExpenses;
+
+  const categoryTotals: Record<string, number> = {};
+  expensesList.forEach(e => {
+    const cat = e.category || 'Other';
+    categoryTotals[cat] = (categoryTotals[cat] || 0) + Number(e.amount || 0);
+  });
+
+  const pieColors = ['#b45309', '#15803d', '#1e3a8a', '#c2410c', '#7c3aed', '#0d9488'];
+  const categoryEntries = Object.entries(categoryTotals);
+  let cumulativePercent = 0;
+  const pieStops = categoryEntries.map(([_, amt], idx) => {
+    const pct = totalExpenses > 0 ? (amt / totalExpenses) * 100 : 0;
+    const start = cumulativePercent;
+    cumulativePercent += pct;
+    return `${pieColors[idx % pieColors.length]} ${start.toFixed(1)}% ${cumulativePercent.toFixed(1)}%`;
+  });
+  const pieGradient = pieStops.length > 0 ? `conic-gradient(${pieStops.join(', ')})` : 'conic-gradient(#e7e5e4 0% 100%)';
+
   const pendingVaccines = vaccinationsList.filter(v => v.status === 'Pending').length;
   const sickCattleList = cattleList.filter(c => c.health_status === 'Under Treatment' || c.health_status === 'Critical');
 
   if (loading) {
     return (
       <main style={{ minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center', backgroundColor: '#f5f5f4', fontFamily: 'sans-serif' }}>
-        <p style={{ color: '#57534e', fontSize: '1.1rem', fontWeight: 600 }}>Loading Super Admin ERP Portal...</p>
+        <p style={{ color: '#57534e', fontSize: '1.1rem', fontWeight: 600 }}>Loading Trustee ERP Portal...</p>
       </main>
     );
   }
@@ -655,7 +614,7 @@ export default function AdminDashboardPage() {
               Maiya Jashoda Gauv Seva Trust
             </h1>
             <p style={{ fontSize: '0.75rem', color: '#b45309', fontWeight: 700, textTransform: 'uppercase', margin: '0.15rem 0 0' }}>
-              {profile?.full_name} &bull; ROLE: SUPER ADMIN &bull; ID: {profile?.trustee_id}
+              {profile?.full_name} &bull; ROLE: TRUSTEE &bull; ID: {profile?.trustee_id}
             </p>
           </div>
         </div>
@@ -670,44 +629,61 @@ export default function AdminDashboardPage() {
 
       <div style={{ maxWidth: '1280px', margin: '1.25rem auto 0', display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
         <div style={{ display: 'flex', gap: '0.45rem', borderBottom: '2px solid #e7e5e4', paddingBottom: '0.5rem', flexWrap: 'wrap', overflowX: 'auto' }}>
-          <button onClick={() => setActiveTab('cattle')} style={{ padding: '0.5rem 0.9rem', borderRadius: '8px', border: 'none', fontWeight: 700, fontSize: '0.8rem', cursor: 'pointer', backgroundColor: activeTab === 'cattle' ? '#b45309' : '#e7e5e4', color: activeTab === 'cattle' ? '#fff' : '#44403c', whiteSpace: 'nowrap' }}>
-            🐄 Animal & Dattak ({cattleList.length})
-          </button>
-          <button onClick={() => setActiveTab('medical')} style={{ padding: '0.5rem 0.9rem', borderRadius: '8px', border: 'none', fontWeight: 700, fontSize: '0.8rem', cursor: 'pointer', backgroundColor: activeTab === 'medical' ? '#b45309' : '#e7e5e4', color: activeTab === 'medical' ? '#fff' : '#44403c', whiteSpace: 'nowrap' }}>
-            🩺 Medical & Vaccine ({sickAnimals.length + pendingVaccines})
-          </button>
-          <button onClick={() => setActiveTab('gavyam')} style={{ padding: '0.5rem 0.9rem', borderRadius: '8px', border: 'none', fontWeight: 700, fontSize: '0.8rem', cursor: 'pointer', backgroundColor: activeTab === 'gavyam' ? '#b45309' : '#e7e5e4', color: activeTab === 'gavyam' ? '#fff' : '#44403c', whiteSpace: 'nowrap' }}>
-            🥛 Doodh & Gavyam ({gavyamList.length})
-          </button>
-          <button onClick={() => setActiveTab('inventory')} style={{ padding: '0.5rem 0.9rem', borderRadius: '8px', border: 'none', fontWeight: 700, fontSize: '0.8rem', cursor: 'pointer', backgroundColor: activeTab === 'inventory' ? '#b45309' : '#e7e5e4', color: activeTab === 'inventory' ? '#fff' : '#44403c', whiteSpace: 'nowrap' }}>
-            🌾 Chara & Stock {lowStockCount > 0 && `(⚠️ ${lowStockCount})`}
-          </button>
-          <button onClick={() => setActiveTab('donations')} style={{ padding: '0.5rem 0.9rem', borderRadius: '8px', border: 'none', fontWeight: 700, fontSize: '0.8rem', cursor: 'pointer', backgroundColor: activeTab === 'donations' ? '#b45309' : '#e7e5e4', color: activeTab === 'donations' ? '#fff' : '#44403c', whiteSpace: 'nowrap' }}>
-            🙏 Donations 80G (₹{totalDonations.toLocaleString('en-IN')})
-          </button>
-          <button onClick={() => setActiveTab('expenses')} style={{ padding: '0.5rem 0.9rem', borderRadius: '8px', border: 'none', fontWeight: 700, fontSize: '0.8rem', cursor: 'pointer', backgroundColor: activeTab === 'expenses' ? '#b45309' : '#e7e5e4', color: activeTab === 'expenses' ? '#fff' : '#44403c', whiteSpace: 'nowrap' }}>
-            🧾 Expenses (₹{totalExpenses.toLocaleString('en-IN')})
-          </button>
-          <button onClick={() => setActiveTab('staff')} style={{ padding: '0.5rem 0.9rem', borderRadius: '8px', border: 'none', fontWeight: 700, fontSize: '0.8rem', cursor: 'pointer', backgroundColor: activeTab === 'staff' ? '#b45309' : '#e7e5e4', color: activeTab === 'staff' ? '#fff' : '#44403c', whiteSpace: 'nowrap' }}>
-            👷 Sevadar & Salary ({staffList.length})
-          </button>
-          <button onClick={() => setActiveTab('docs')} style={{ padding: '0.5rem 0.9rem', borderRadius: '8px', border: 'none', fontWeight: 700, fontSize: '0.8rem', cursor: 'pointer', backgroundColor: activeTab === 'docs' ? '#b45309' : '#e7e5e4', color: activeTab === 'docs' ? '#fff' : '#44403c', whiteSpace: 'nowrap' }}>
-            📁 Document Vault ({docsList.length})
-          </button>
-          <button onClick={() => setActiveTab('reports')} style={{ padding: '0.5rem 0.9rem', borderRadius: '8px', border: 'none', fontWeight: 700, fontSize: '0.8rem', cursor: 'pointer', backgroundColor: activeTab === 'reports' ? '#b45309' : '#e7e5e4', color: activeTab === 'reports' ? '#fff' : '#44403c', whiteSpace: 'nowrap' }}>
-            📊 Reports & Analytics
-          </button>
-          <button onClick={() => setActiveTab('users')} style={{ padding: '0.5rem 0.9rem', borderRadius: '8px', border: 'none', fontWeight: 700, fontSize: '0.8rem', cursor: 'pointer', backgroundColor: activeTab === 'users' ? '#1e3a8a' : '#dbeafe', color: activeTab === 'users' ? '#fff' : '#1e40af', whiteSpace: 'nowrap' }}>
-            👥 User Management ({userList.length})
-          </button>
+          {assignedModules.includes('cattle') && (
+            <button onClick={() => setActiveTab('cattle')} style={{ padding: '0.5rem 0.9rem', borderRadius: '8px', border: 'none', fontWeight: 700, fontSize: '0.8rem', cursor: 'pointer', backgroundColor: activeTab === 'cattle' ? '#b45309' : '#e7e5e4', color: activeTab === 'cattle' ? '#fff' : '#44403c', whiteSpace: 'nowrap' }}>
+              🐄 Animal & Dattak ({cattleList.length})
+            </button>
+          )}
+          {assignedModules.includes('medical') && (
+            <button onClick={() => setActiveTab('medical')} style={{ padding: '0.5rem 0.9rem', borderRadius: '8px', border: 'none', fontWeight: 700, fontSize: '0.8rem', cursor: 'pointer', backgroundColor: activeTab === 'medical' ? '#b45309' : '#e7e5e4', color: activeTab === 'medical' ? '#fff' : '#44403c', whiteSpace: 'nowrap' }}>
+              🩺 Medical & Vaccine ({sickAnimals.length + pendingVaccines})
+            </button>
+          )}
+          {assignedModules.includes('gavyam') && (
+            <button onClick={() => setActiveTab('gavyam')} style={{ padding: '0.5rem 0.9rem', borderRadius: '8px', border: 'none', fontWeight: 700, fontSize: '0.8rem', cursor: 'pointer', backgroundColor: activeTab === 'gavyam' ? '#b45309' : '#e7e5e4', color: activeTab === 'gavyam' ? '#fff' : '#44403c', whiteSpace: 'nowrap' }}>
+              🥛 Doodh & Gavyam ({gavyamList.length})
+            </button>
+          )}
+          {assignedModules.includes('inventory') && (
+            <button onClick={() => setActiveTab('inventory')} style={{ padding: '0.5rem 0.9rem', borderRadius: '8px', border: 'none', fontWeight: 700, fontSize: '0.8rem', cursor: 'pointer', backgroundColor: activeTab === 'inventory' ? '#b45309' : '#e7e5e4', color: activeTab === 'inventory' ? '#fff' : '#44403c', whiteSpace: 'nowrap' }}>
+              🌾 Chara & Stock {lowStockCount > 0 && `(⚠️ ${lowStockCount})`}
+            </button>
+          )}
+          {assignedModules.includes('donations') && (
+            <button onClick={() => setActiveTab('donations')} style={{ padding: '0.5rem 0.9rem', borderRadius: '8px', border: 'none', fontWeight: 700, fontSize: '0.8rem', cursor: 'pointer', backgroundColor: activeTab === 'donations' ? '#b45309' : '#e7e5e4', color: activeTab === 'donations' ? '#fff' : '#44403c', whiteSpace: 'nowrap' }}>
+              🙏 Donations 80G (₹{totalDonations.toLocaleString('en-IN')})
+            </button>
+          )}
+          {assignedModules.includes('expenses') && (
+            <button onClick={() => setActiveTab('expenses')} style={{ padding: '0.5rem 0.9rem', borderRadius: '8px', border: 'none', fontWeight: 700, fontSize: '0.8rem', cursor: 'pointer', backgroundColor: activeTab === 'expenses' ? '#b45309' : '#e7e5e4', color: activeTab === 'expenses' ? '#fff' : '#44403c', whiteSpace: 'nowrap' }}>
+              🧾 Expenses (₹{totalExpenses.toLocaleString('en-IN')})
+            </button>
+          )}
+          {assignedModules.includes('staff') && (
+            <button onClick={() => setActiveTab('staff')} style={{ padding: '0.5rem 0.9rem', borderRadius: '8px', border: 'none', fontWeight: 700, fontSize: '0.8rem', cursor: 'pointer', backgroundColor: activeTab === 'staff' ? '#b45309' : '#e7e5e4', color: activeTab === 'staff' ? '#fff' : '#44403c', whiteSpace: 'nowrap' }}>
+              👷 Sevadar & Salary ({staffList.length})
+            </button>
+          )}
+          {assignedModules.includes('docs') && (
+            <button onClick={() => setActiveTab('docs')} style={{ padding: '0.5rem 0.9rem', borderRadius: '8px', border: 'none', fontWeight: 700, fontSize: '0.8rem', cursor: 'pointer', backgroundColor: activeTab === 'docs' ? '#b45309' : '#e7e5e4', color: activeTab === 'docs' ? '#fff' : '#44403c', whiteSpace: 'nowrap' }}>
+              📁 Document Vault ({docsList.length})
+            </button>
+          )}
+          {assignedModules.includes('reports') && (
+            <button onClick={() => setActiveTab('reports')} style={{ padding: '0.5rem 0.9rem', borderRadius: '8px', border: 'none', fontWeight: 700, fontSize: '0.8rem', cursor: 'pointer', backgroundColor: activeTab === 'reports' ? '#b45309' : '#e7e5e4', color: activeTab === 'reports' ? '#fff' : '#44403c', whiteSpace: 'nowrap' }}>
+              📊 Reports & Analytics
+            </button>
+          )}
         </div>
 
         {activeTab === 'cattle' && (
           <div style={{ backgroundColor: '#ffffff', borderRadius: '16px', padding: '1.25rem', border: '1px solid #e7e5e4' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem', flexWrap: 'wrap', gap: '0.75rem' }}>
               <div>
-                <h2 style={{ fontSize: '1.15rem', fontWeight: 700, margin: 0 }}>Gau-Vansh Registry & Gau-Dattak (Sponsorship)</h2>
-                <p style={{ margin: '0.15rem 0 0', fontSize: '0.8rem', color: '#78716c' }}>Complete animal records, lineage, and Gau-Dattak donor adoption tracking</p>
+                <h2 style={{ fontSize: '1.15rem', fontWeight: 700, margin: 0 }}>Gau-Vansh Registry & Gau-Dattak (Adoption)</h2>
+                <p style={{ margin: '0.2rem 0 0', fontSize: '0.8rem', color: '#57534e', fontWeight: 600 }}>
+                  Ashram Funded: {ashramFundedCount} &bull; In-Ashram Sponsored: {sponsoredCount} &bull; Taken Home: {takenHomeCount}
+                </p>
               </div>
               <button 
                 type="button"
@@ -718,7 +694,12 @@ export default function AdminDashboardPage() {
                   setGender('Cow'); 
                   setLocationShed('Main Shelter');
                   setHealthStatus('Healthy');
+                  setAdoptionType('Ashram Funded');
+                  setAdoptionDuration('1 Month');
                   setSponsorName(''); 
+                  setAdopterPhone('');
+                  setAdoptionStartDate('');
+                  setAdoptionEndDate('');
                   setMotherTag(''); 
                   setShowAnimalModal(true); 
                 }} 
@@ -728,82 +709,147 @@ export default function AdminDashboardPage() {
               </button>
             </div>
 
-            {/* --- DESKTOP TABLE VIEW --- */}
             <div className="hidden md:block overflow-x-auto">
               <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: '0.85rem' }}>
                 <thead>
                   <tr style={{ borderBottom: '2px solid #e7e5e4', color: '#78716c' }}>
                     <th style={{ padding: '0.6rem' }}>Tag ID</th>
                     <th style={{ padding: '0.6rem' }}>Name & Lineage</th>
-                    <th style={{ padding: '0.6rem' }}>Category</th>
-                    <th style={{ padding: '0.6rem' }}>Shed</th>
-                    <th style={{ padding: '0.6rem' }}>Gau-Dattak (Sponsor)</th>
+                    <th style={{ padding: '0.6rem' }}>Category & Shed</th>
+                    <th style={{ padding: '0.6rem' }}>Adoption / Funding Status</th>
                     <th style={{ padding: '0.6rem' }}>Health Status</th>
                     <th style={{ padding: '0.6rem', textAlign: 'right' }}>Actions</th>
                   </tr>
                 </thead>
                 <tbody>
-                  {cattleList.map(item => (
-                    <tr key={item.id} style={{ borderBottom: '1px solid #f5f5f4' }}>
-                      <td style={{ padding: '0.6rem', fontWeight: 700, color: '#b45309' }}>{item.tag_number}</td>
-                      <td style={{ padding: '0.6rem', fontWeight: 600 }}>
-                        {item.name}
-                        {item.mother_tag && <span style={{ display: 'block', fontSize: '0.7rem', color: '#78716c' }}>Mother: {item.mother_tag}</span>}
-                      </td>
-                      <td style={{ padding: '0.6rem' }}>{item.gender}</td>
-                      <td style={{ padding: '0.6rem' }}>{item.location_shed}</td>
-                      <td style={{ padding: '0.6rem' }}>
-                        {item.sponsor_name ? <span style={{ backgroundColor: '#fef3c7', color: '#92400e', padding: '0.15rem 0.45rem', borderRadius: '4px', fontSize: '0.75rem', fontWeight: 700 }}>🤝 {item.sponsor_name}</span> : '—'}
-                      </td>
-                      <td style={{ padding: '0.6rem' }}>
-                        <span style={{ padding: '0.2rem 0.5rem', borderRadius: '9999px', fontSize: '0.75rem', fontWeight: 600, backgroundColor: item.health_status === 'Healthy' ? '#dcfce7' : '#fee2e2', color: item.health_status === 'Healthy' ? '#15803d' : '#b91c1c' }}>
-                          {item.health_status}
-                        </span>
-                      </td>
-                      <td style={{ padding: '0.6rem', textAlign: 'right' }}>
-                        <button onClick={() => { setEditingAnimalId(item.id); setTagNumber(item.tag_number); setName(item.name); setGender(item.gender); setLocationShed(item.location_shed); setHealthStatus(item.health_status); setSponsorName(item.sponsor_name || ''); setMotherTag(item.mother_tag || ''); setShowAnimalModal(true); }} style={{ marginRight: '0.4rem', padding: '0.25rem 0.5rem', fontSize: '0.75rem', borderRadius: '4px', border: '1px solid #d6d3d1', cursor: 'pointer' }}>Edit</button>
-                        <button onClick={() => handleDeleteAnimal(item)} style={{ padding: '0.25rem 0.5rem', fontSize: '0.75rem', borderRadius: '4px', border: '1px solid #fecaca', backgroundColor: '#fef2f2', color: '#b91c1c', cursor: 'pointer' }}>Delete</button>
-                      </td>
-                    </tr>
-                  ))}
+                  {cattleList.map(item => {
+                    const animalDonTotal = donationsList
+                      .filter(d => d.cattle_tag === item.tag_number)
+                      .reduce((sum, d) => sum + Number(d.amount || 0), 0);
+                    const adType = item.adoption_type || (item.sponsor_name ? 'In-Ashram Gau-Dattak' : 'Ashram Funded');
+
+                    return (
+                      <tr key={item.id} style={{ borderBottom: '1px solid #f5f5f4' }}>
+                        <td style={{ padding: '0.6rem', fontWeight: 700, color: '#b45309' }}>{item.tag_number}</td>
+                        <td style={{ padding: '0.6rem', fontWeight: 600 }}>
+                          {item.name}
+                          {item.mother_tag && <span style={{ display: 'block', fontSize: '0.7rem', color: '#78716c' }}>Mother: {item.mother_tag}</span>}
+                        </td>
+                        <td style={{ padding: '0.6rem' }}>
+                          {item.gender}
+                          <span style={{ display: 'block', fontSize: '0.72rem', color: '#78716c' }}>{item.location_shed}</span>
+                        </td>
+                        <td style={{ padding: '0.6rem' }}>
+                          {adType === 'Ashram Funded' ? (
+                            <span style={{ backgroundColor: '#f5f5f4', color: '#57534e', padding: '0.15rem 0.5rem', borderRadius: '4px', fontSize: '0.75rem', fontWeight: 600 }}>
+                              🏠 Ashram Funded
+                            </span>
+                          ) : (
+                            <div style={{ display: 'flex', flexDirection: 'column', gap: '0.2rem' }}>
+                              <span style={{ backgroundColor: adType === 'Adopted & Taken Home' ? '#dbeafe' : '#fef3c7', color: adType === 'Adopted & Taken Home' ? '#1e40af' : '#92400e', padding: '0.15rem 0.5rem', borderRadius: '4px', fontSize: '0.75rem', fontWeight: 700, width: 'fit-content' }}>
+                                {adType === 'Adopted & Taken Home' ? '🏡 Taken Home' : '🤝 Sponsored'} • {item.sponsor_name}
+                              </span>
+                              <span style={{ fontSize: '0.72rem', color: '#57534e' }}>
+                                Plan: <strong>{item.adoption_duration || 'Active'}</strong>
+                                {item.adoption_end_date ? ` (Till: ${item.adoption_end_date})` : ''}
+                                {item.adopter_phone ? ` • 📞 ${item.adopter_phone}` : ''}
+                              </span>
+                              {animalDonTotal > 0 && (
+                                <span style={{ fontSize: '0.72rem', color: '#15803d', fontWeight: 700 }}>
+                                  💰 Daan Received: ₹{animalDonTotal.toLocaleString('en-IN')}
+                                </span>
+                              )}
+                            </div>
+                          )}
+                        </td>
+                        <td style={{ padding: '0.6rem' }}>
+                          <span style={{ padding: '0.2rem 0.5rem', borderRadius: '9999px', fontSize: '0.75rem', fontWeight: 600, backgroundColor: item.health_status === 'Healthy' ? '#dcfce7' : '#fee2e2', color: item.health_status === 'Healthy' ? '#15803d' : '#b91c1c' }}>
+                            {item.health_status}
+                          </span>
+                        </td>
+                        <td style={{ padding: '0.6rem', textAlign: 'right' }}>
+                          <button onClick={() => {
+                            setEditingAnimalId(item.id);
+                            setTagNumber(item.tag_number);
+                            setName(item.name);
+                            setGender(item.gender);
+                            setLocationShed(item.location_shed);
+                            setHealthStatus(item.health_status);
+                            setAdoptionType(item.adoption_type || (item.sponsor_name ? 'In-Ashram Gau-Dattak' : 'Ashram Funded'));
+                            setAdoptionDuration(item.adoption_duration || '1 Month');
+                            setSponsorName(item.sponsor_name || '');
+                            setAdopterPhone(item.adopter_phone || '');
+                            setAdoptionStartDate(item.adoption_start_date || '');
+                            setAdoptionEndDate(item.adoption_end_date || '');
+                            setMotherTag(item.mother_tag || '');
+                            setShowAnimalModal(true);
+                          }} style={{ padding: '0.25rem 0.5rem', fontSize: '0.75rem', borderRadius: '4px', border: '1px solid #d6d3d1', cursor: 'pointer' }}>Edit</button>
+                        </td>
+                      </tr>
+                    );
+                  })}
                 </tbody>
               </table>
             </div>
 
-            {/* --- MOBILE CARD VIEW --- */}
             <div className="block md:hidden" style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem', marginTop: '0.5rem' }}>
-              {cattleList.map(item => (
-                <div key={item.id} style={{ backgroundColor: '#fafaf9', border: '1px solid #e7e5e4', borderRadius: '12px', padding: '1rem', display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                    <span style={{ fontWeight: 800, color: '#b45309', fontSize: '0.95rem' }}>{item.tag_number} - {item.name}</span>
-                    <span style={{ padding: '0.2rem 0.5rem', borderRadius: '9999px', fontSize: '0.7rem', fontWeight: 600, backgroundColor: item.health_status === 'Healthy' ? '#dcfce7' : '#fee2e2', color: item.health_status === 'Healthy' ? '#15803d' : '#b91c1c' }}>
-                      {item.health_status}
-                    </span>
+              {cattleList.map(item => {
+                const animalDonTotal = donationsList
+                  .filter(d => d.cattle_tag === item.tag_number)
+                  .reduce((sum, d) => sum + Number(d.amount || 0), 0);
+                const adType = item.adoption_type || (item.sponsor_name ? 'In-Ashram Gau-Dattak' : 'Ashram Funded');
+
+                return (
+                  <div key={item.id} style={{ backgroundColor: '#fafaf9', border: '1px solid #e7e5e4', borderRadius: '12px', padding: '1rem', display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                      <span style={{ fontWeight: 800, color: '#b45309', fontSize: '0.95rem' }}>{item.tag_number} - {item.name}</span>
+                      <span style={{ padding: '0.2rem 0.5rem', borderRadius: '9999px', fontSize: '0.7rem', fontWeight: 600, backgroundColor: item.health_status === 'Healthy' ? '#dcfce7' : '#fee2e2', color: item.health_status === 'Healthy' ? '#15803d' : '#b91c1c' }}>
+                        {item.health_status}
+                      </span>
+                    </div>
+                    <div style={{ fontSize: '0.85rem', color: '#44403c', display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.25rem' }}>
+                      <div><strong>Category:</strong> {item.gender}</div>
+                      <div><strong>Shed:</strong> {item.location_shed}</div>
+                      <div style={{ gridColumn: 'span 2' }}><strong>Status:</strong> {adType}</div>
+                      {adType !== 'Ashram Funded' && (
+                        <>
+                          <div style={{ gridColumn: 'span 2' }}><strong>Sponsor/Adopter:</strong> {item.sponsor_name} ({item.adoption_duration})</div>
+                          {item.adoption_end_date && <div style={{ gridColumn: 'span 2' }}><strong>Valid Till:</strong> {item.adoption_end_date}</div>}
+                          {animalDonTotal > 0 && <div style={{ gridColumn: 'span 2', color: '#15803d', fontWeight: 700 }}>Daan Received: ₹{animalDonTotal.toLocaleString('en-IN')}</div>}
+                        </>
+                      )}
+                    </div>
+                    <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.5rem', marginTop: '0.5rem', paddingTop: '0.5rem', borderTop: '1px solid #e7e5e4' }}>
+                      <button onClick={() => {
+                        setEditingAnimalId(item.id);
+                        setTagNumber(item.tag_number);
+                        setName(item.name);
+                        setGender(item.gender);
+                        setLocationShed(item.location_shed);
+                        setHealthStatus(item.health_status);
+                        setAdoptionType(item.adoption_type || (item.sponsor_name ? 'In-Ashram Gau-Dattak' : 'Ashram Funded'));
+                        setAdoptionDuration(item.adoption_duration || '1 Month');
+                        setSponsorName(item.sponsor_name || '');
+                        setAdopterPhone(item.adopter_phone || '');
+                        setAdoptionStartDate(item.adoption_start_date || '');
+                        setAdoptionEndDate(item.adoption_end_date || '');
+                        setMotherTag(item.mother_tag || '');
+                        setShowAnimalModal(true);
+                      }} style={{ padding: '0.35rem 0.75rem', fontSize: '0.75rem', borderRadius: '6px', border: '1px solid #d6d3d1', background: '#fff', cursor: 'pointer' }}>Edit</button>
+                    </div>
                   </div>
-                  <div style={{ fontSize: '0.85rem', color: '#44403c', display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.25rem' }}>
-                    <div><strong>Category:</strong> {item.gender}</div>
-                    <div><strong>Shed:</strong> {item.location_shed}</div>
-                    <div style={{ gridColumn: 'span 2' }}><strong>Sponsor:</strong> {item.sponsor_name ? item.sponsor_name : '—'}</div>
-                    {item.mother_tag && <div style={{ gridColumn: 'span 2' }}><strong>Mother:</strong> {item.mother_tag}</div>}
-                  </div>
-                  <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.5rem', marginTop: '0.5rem', paddingTop: '0.5rem', borderTop: '1px solid #e7e5e4' }}>
-                    <button onClick={() => { setEditingAnimalId(item.id); setTagNumber(item.tag_number); setName(item.name); setGender(item.gender); setLocationShed(item.location_shed); setHealthStatus(item.health_status); setSponsorName(item.sponsor_name || ''); setMotherTag(item.mother_tag || ''); setShowAnimalModal(true); }} style={{ padding: '0.35rem 0.75rem', fontSize: '0.75rem', borderRadius: '6px', border: '1px solid #d6d3d1', background: '#fff', cursor: 'pointer' }}>Edit</button>
-                    <button onClick={() => handleDeleteAnimal(item)} style={{ padding: '0.35rem 0.75rem', fontSize: '0.75rem', borderRadius: '6px', border: '1px solid #fecaca', backgroundColor: '#fef2f2', color: '#b91c1c', cursor: 'pointer' }}>Delete</button>
-                  </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
           </div>
         )}
 
-        {/* Other tabs remain fully functional */}
         {activeTab === 'medical' && (
           <div style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
             <div style={{ backgroundColor: '#ffffff', borderRadius: '16px', padding: '1.25rem', border: '1px solid #e7e5e4', overflowX: 'auto' }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem', flexWrap: 'wrap', gap: '0.75rem' }}>
                 <div>
                   <h2 style={{ fontSize: '1.15rem', fontWeight: 700, margin: 0 }}>Chikitsa & Ongoing Treatments</h2>
-                  <p style={{ margin: '0.15rem 0 0', fontSize: '0.8rem', color: '#78716c' }}>Showing only sick or under-treatment animals</p>
                 </div>
                 <button type="button" onClick={() => setShowMedicalModal(true)} style={{ backgroundColor: '#b45309', color: '#ffffff', fontWeight: 600, fontSize: '0.85rem', padding: '0.5rem 1rem', borderRadius: '8px', border: 'none', cursor: 'pointer' }}>
                   + New Treatment Entry
@@ -832,7 +878,6 @@ export default function AdminDashboardPage() {
                         {m.status !== 'Recovered' ? (
                           <button onClick={() => handleMarkRecovered(m)} style={{ padding: '0.25rem 0.55rem', fontSize: '0.75rem', borderRadius: '4px', border: '1px solid #86efac', backgroundColor: '#f0fdf4', color: '#15803d', fontWeight: 700, cursor: 'pointer' }}>Mark Cured</button>
                         ) : <span style={{ fontSize: '0.75rem', color: '#15803d', fontWeight: 700 }}>✓ Healthy</span>}
-                        <button onClick={() => handleDeleteMedical(m.id)} style={{ marginLeft: '0.4rem', padding: '0.25rem 0.5rem', fontSize: '0.75rem', borderRadius: '4px', border: '1px solid #fecaca', backgroundColor: '#fef2f2', color: '#b91c1c', cursor: 'pointer' }}>🗑️</button>
                       </td>
                     </tr>
                   ))}
@@ -844,7 +889,6 @@ export default function AdminDashboardPage() {
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem', flexWrap: 'wrap', gap: '0.75rem' }}>
                 <div>
                   <h2 style={{ fontSize: '1.15rem', fontWeight: 700, margin: 0 }}>💉 Vaccination & Deworming Schedule</h2>
-                  <p style={{ margin: '0.15rem 0 0', fontSize: '0.8rem', color: '#78716c' }}>Applicable for all animals anytime</p>
                 </div>
                 <button type="button" onClick={() => setShowVaccineModal(true)} style={{ backgroundColor: '#15803d', color: '#ffffff', fontWeight: 600, fontSize: '0.85rem', padding: '0.5rem 1rem', borderRadius: '8px', border: 'none', cursor: 'pointer' }}>
                   + Schedule Vaccine
@@ -871,7 +915,6 @@ export default function AdminDashboardPage() {
                         {v.status === 'Pending' ? (
                           <button onClick={() => handleCompleteVaccine(v)} style={{ padding: '0.25rem 0.55rem', fontSize: '0.75rem', borderRadius: '4px', border: '1px solid #86efac', backgroundColor: '#f0fdf4', color: '#15803d', fontWeight: 700, cursor: 'pointer' }}>Done</button>
                         ) : <span style={{ fontSize: '0.75rem', color: '#15803d', fontWeight: 700 }}>✓ Done</span>}
-                        <button onClick={() => handleDeleteVaccine(v.id)} style={{ marginLeft: '0.4rem', padding: '0.25rem 0.5rem', fontSize: '0.75rem', borderRadius: '4px', border: '1px solid #fecaca', backgroundColor: '#fef2f2', color: '#b91c1c', cursor: 'pointer' }}>🗑️</button>
                       </td>
                     </tr>
                   ))}
@@ -965,7 +1008,7 @@ export default function AdminDashboardPage() {
                 <button onClick={handleExportDonationsCSV} style={{ backgroundColor: '#1e3a8a', color: '#ffffff', fontWeight: 600, fontSize: '0.8rem', padding: '0.5rem 0.9rem', borderRadius: '8px', border: 'none', cursor: 'pointer' }}>
                   📥 Export CSV
                 </button>
-                <button type="button" onClick={() => { setEditingDonationId(null); setDonorName(''); setDonationAmount(''); setDonorPan(''); setDonationTxnRef(''); setDonationDate(''); setPaymentMode('Cash'); setShowDonationModal(true); }} style={{ backgroundColor: '#15803d', color: '#ffffff', fontWeight: 600, fontSize: '0.85rem', padding: '0.5rem 1rem', borderRadius: '8px', border: 'none', cursor: 'pointer' }}>
+                <button type="button" onClick={() => { setEditingDonationId(null); setDonorName(''); setDonationAmount(''); setDonorPan(''); setDonationTxnRef(''); setDonationDate(''); setDonationCattleTag(''); setPaymentMode('Cash'); setShowDonationModal(true); }} style={{ backgroundColor: '#15803d', color: '#ffffff', fontWeight: 600, fontSize: '0.85rem', padding: '0.5rem 1rem', borderRadius: '8px', border: 'none', cursor: 'pointer' }}>
                   + Record Donation
                 </button>
               </div>
@@ -976,6 +1019,7 @@ export default function AdminDashboardPage() {
                   <th style={{ padding: '0.6rem' }}>Date</th>
                   <th style={{ padding: '0.6rem' }}>Receipt #</th>
                   <th style={{ padding: '0.6rem' }}>Donor</th>
+                  <th style={{ padding: '0.6rem' }}>Animal (Dattak)</th>
                   <th style={{ padding: '0.6rem' }}>Amount</th>
                   <th style={{ padding: '0.6rem' }}>Mode & Ref</th>
                   <th style={{ padding: '0.6rem', textAlign: 'right' }}>Actions</th>
@@ -987,22 +1031,25 @@ export default function AdminDashboardPage() {
                     <td style={{ padding: '0.6rem', color: '#78716c' }}>{d.donation_date || d.created_at?.split('T')[0] || '—'}</td>
                     <td style={{ padding: '0.6rem', fontWeight: 700, color: '#b45309' }}>{d.receipt_number}</td>
                     <td style={{ padding: '0.6rem', fontWeight: 600 }}>{d.donor_name}</td>
+                    <td style={{ padding: '0.6rem' }}>
+                      {d.cattle_tag ? <span style={{ backgroundColor: '#fef3c7', color: '#92400e', padding: '0.15rem 0.45rem', borderRadius: '4px', fontSize: '0.75rem', fontWeight: 700 }}>🐄 {d.cattle_tag}</span> : 'General'}
+                    </td>
                     <td style={{ padding: '0.6rem', fontWeight: 700 }}>₹{Number(d.amount).toLocaleString('en-IN')}</td>
                     <td style={{ padding: '0.6rem' }}>{d.payment_mode} {d.transaction_ref ? `(${d.transaction_ref})` : ''}</td>
                     <td style={{ padding: '0.6rem', textAlign: 'right', whiteSpace: 'nowrap' }}>
-                      <button onClick={() => setReceiptToPrint(d)} style={{ marginRight: '0.3rem', padding: '0.2rem 0.4rem', fontSize: '0.75rem', backgroundColor: '#f0fdf4', color: '#15803d', border: '1px solid #86efac', borderRadius: '4px', fontWeight: 700, cursor: 'pointer' }}>Print</button>
+                      <button onClick={() => handlePrintReceipt(d)} style={{ marginRight: '0.3rem', padding: '0.2rem 0.4rem', fontSize: '0.75rem', backgroundColor: '#f0fdf4', color: '#15803d', border: '1px solid #86efac', borderRadius: '4px', fontWeight: 700, cursor: 'pointer' }}>Print</button>
                       <button onClick={() => {
                         setEditingDonationId(d.id);
                         setDonorName(d.donor_name);
                         setDonationAmount(d.amount);
                         setPaymentMode(d.payment_mode || 'Cash');
                         setDonationTxnRef(d.transaction_ref || '');
+                        setDonationCattleTag(d.cattle_tag || '');
                         setDonorPan('');
                         setDonationDate(d.donation_date || '');
                         setReceiptToPrint(d);
                         setShowDonationModal(true);
-                      }} style={{ marginRight: '0.3rem', padding: '0.2rem 0.4rem', fontSize: '0.75rem', border: '1px solid #d6d3d1', borderRadius: '4px', background: '#fff', cursor: 'pointer' }}>Edit</button>
-                      <button onClick={() => handleDeleteDonation(d.id)} style={{ padding: '0.2rem 0.4rem', fontSize: '0.75rem', border: '1px solid #fecaca', borderRadius: '4px', background: '#fef2f2', color: '#b91c1c', cursor: 'pointer' }}>Delete</button>
+                      }} style={{ padding: '0.2rem 0.4rem', fontSize: '0.75rem', border: '1px solid #d6d3d1', borderRadius: '4px', background: '#fff', cursor: 'pointer' }}>Edit</button>
                     </td>
                   </tr>
                 ))}
@@ -1016,9 +1063,11 @@ export default function AdminDashboardPage() {
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem', flexWrap: 'wrap', gap: '0.75rem' }}>
               <div>
                 <h2 style={{ fontSize: '1.15rem', fontWeight: 700, margin: 0 }}>Trust Monthly Expenses</h2>
-                <p style={{ margin: '0.15rem 0 0', fontSize: '0.85rem', color: netTrustBalance >= 0 ? '#15803d' : '#b91c1c', fontWeight: 700 }}>Net Balance: ₹{netTrustBalance.toLocaleString('en-IN')}</p>
+                <p style={{ margin: '0.15rem 0 0', fontSize: '0.85rem', color: '#15803d', fontWeight: 700 }}>
+                  Trust Bank Balance: ₹{trustBankBalance.toLocaleString('en-IN')} | Personal Funds Spent: ₹{personalExpenses.toLocaleString('en-IN')}
+                </p>
               </div>
-              <button type="button" onClick={() => { setEditingExpenseId(null); setExpenseTitle(''); setExpenseAmount(''); setExpenseCategory('Fodder & Feed'); setExpenseDate(''); setExpensePaymentMode('Cash'); setExpenseTxnRef(''); setShowExpenseModal(true); }} style={{ backgroundColor: '#c2410c', color: '#ffffff', fontWeight: 600, fontSize: '0.85rem', padding: '0.5rem 1rem', borderRadius: '8px', border: 'none', cursor: 'pointer' }}>
+              <button type="button" onClick={() => { setEditingExpenseId(null); setExpenseTitle(''); setExpenseAmount(''); setExpenseCategory('Fodder & Feed'); setExpenseDate(''); setExpensePaymentMode('Cash'); setExpenseContributor(''); setExpenseTxnRef(''); setShowExpenseModal(true); }} style={{ backgroundColor: '#c2410c', color: '#ffffff', fontWeight: 600, fontSize: '0.85rem', padding: '0.5rem 1rem', borderRadius: '8px', border: 'none', cursor: 'pointer' }}>
                 + Record Expense
               </button>
             </div>
@@ -1030,7 +1079,7 @@ export default function AdminDashboardPage() {
                   <th style={{ padding: '0.6rem' }}>Title</th>
                   <th style={{ padding: '0.6rem' }}>Category</th>
                   <th style={{ padding: '0.6rem' }}>Amount</th>
-                  <th style={{ padding: '0.6rem' }}>Mode</th>
+                  <th style={{ padding: '0.6rem' }}>Paid From</th>
                   <th style={{ padding: '0.6rem', textAlign: 'right' }}>Actions</th>
                 </tr>
               </thead>
@@ -1042,18 +1091,24 @@ export default function AdminDashboardPage() {
                     <td style={{ padding: '0.6rem', fontWeight: 600 }}>{exp.title}</td>
                     <td style={{ padding: '0.6rem' }}>{exp.category}</td>
                     <td style={{ padding: '0.6rem', fontWeight: 700, color: '#b91c1c' }}>₹{Number(exp.amount).toLocaleString('en-IN')}</td>
-                    <td style={{ padding: '0.6rem' }}>{exp.payment_mode}</td>
+                    <td style={{ padding: '0.6rem' }}>
+                      <span style={{ padding: '0.15rem 0.45rem', borderRadius: '4px', fontSize: '0.75rem', fontWeight: 600, backgroundColor: exp.payment_mode?.startsWith('Personal Funds') ? '#fef3c7' : '#f0fdf4', color: exp.payment_mode?.startsWith('Personal Funds') ? '#92400e' : '#15803d' }}>
+                        {exp.payment_mode || 'Cash'}
+                      </span>
+                    </td>
                     <td style={{ padding: '0.6rem', textAlign: 'right', whiteSpace: 'nowrap' }}>
                       <button onClick={() => {
                         setEditingExpenseId(exp.id);
                         setExpenseTitle(exp.title);
                         setExpenseCategory(exp.category || 'Fodder & Feed');
                         setExpenseAmount(exp.amount);
-                        setExpensePaymentMode(exp.payment_mode || 'Cash');
+                        const isPers = exp.payment_mode?.startsWith('Personal Funds');
+                        setExpensePaymentMode(isPers ? 'Personal Funds' : (exp.payment_mode || 'Cash'));
+                        setExpenseContributor(isPers ? exp.payment_mode.replace('Personal Funds (', '').replace(')', '') : '');
+                        setExpenseTxnRef(!isPers ? (exp.transaction_ref || '') : '');
                         setExpenseDate(exp.expense_date || '');
                         setShowExpenseModal(true);
-                      }} style={{ marginRight: '0.3rem', padding: '0.2rem 0.4rem', fontSize: '0.75rem', border: '1px solid #d6d3d1', borderRadius: '4px', background: '#fff', cursor: 'pointer' }}>Edit</button>
-                      <button onClick={() => handleDeleteExpense(exp.id)} style={{ padding: '0.2rem 0.4rem', fontSize: '0.75rem', border: '1px solid #fecaca', borderRadius: '4px', background: '#fef2f2', color: '#b91c1c', cursor: 'pointer' }}>Delete</button>
+                      }} style={{ padding: '0.2rem 0.4rem', fontSize: '0.75rem', border: '1px solid #d6d3d1', borderRadius: '4px', background: '#fff', cursor: 'pointer' }}>Edit</button>
                     </td>
                   </tr>
                 ))}
@@ -1090,8 +1145,7 @@ export default function AdminDashboardPage() {
                     <td style={{ padding: '0.6rem', color: '#c2410c' }}>₹{Number(s.advance_taken || 0).toLocaleString('en-IN')}</td>
                     <td style={{ padding: '0.6rem', color: '#15803d', fontWeight: 700 }}>₹{(Number(s.monthly_salary) - Number(s.advance_taken || 0)).toLocaleString('en-IN')}</td>
                     <td style={{ padding: '0.6rem', textAlign: 'right', whiteSpace: 'nowrap' }}>
-                      <button onClick={() => { setEditingStaffId(s.id); setStaffName(s.full_name); setStaffRole(s.role); setStaffSalary(s.monthly_salary); setStaffAdvance(s.advance_taken || '0'); setStaffAdvanceNotes(s.advance_notes || ''); setShowStaffModal(true); }} style={{ marginRight: '0.3rem', padding: '0.25rem 0.5rem', fontSize: '0.75rem', border: '1px solid #d6d3d1', borderRadius: '4px', background: '#fff', cursor: 'pointer' }}>Edit</button>
-                      <button onClick={() => handleDeleteStaff(s.id)} style={{ padding: '0.25rem 0.5rem', fontSize: '0.75rem', border: '1px solid #fecaca', borderRadius: '4px', background: '#fef2f2', color: '#b91c1c', cursor: 'pointer' }}>Delete</button>
+                      <button onClick={() => { setEditingStaffId(s.id); setStaffName(s.full_name); setStaffRole(s.role); setStaffSalary(s.monthly_salary); setStaffAdvance(s.advance_taken || '0'); setStaffAdvanceNotes(s.advance_notes || ''); setShowStaffModal(true); }} style={{ padding: '0.25rem 0.5rem', fontSize: '0.75rem', border: '1px solid #d6d3d1', borderRadius: '4px', background: '#fff', cursor: 'pointer' }}>Edit</button>
                     </td>
                   </tr>
                 ))}
@@ -1136,13 +1190,14 @@ export default function AdminDashboardPage() {
         )}
 
         {activeTab === 'reports' && (
-          <div style={{ backgroundColor: '#ffffff', borderRadius: '16px', padding: '1.5rem', border: '1px solid #e7e5e4', display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
+          <div style={{ backgroundColor: '#ffffff', borderRadius: '16px', padding: '1.5rem', border: '1px solid #e7e5e4', display: 'flex', flexDirection: 'column', gap: '1.5rem' }}>
             <h2 style={{ fontSize: '1.15rem', fontWeight: 700, margin: 0 }}>📊 Gaushala & Trust Complete Reports & Analytics</h2>
+            
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '1rem' }}>
               <div style={{ backgroundColor: '#fafaf9', padding: '1.25rem', borderRadius: '12px', border: '1px solid #e7e5e4' }}>
                 <p style={{ fontSize: '0.8rem', color: '#78716c', fontWeight: 600, margin: 0 }}>Total Cattle</p>
                 <h3 style={{ fontSize: '1.75rem', fontWeight: 700, color: '#b45309', margin: '0.25rem 0 0' }}>{cattleList.length}</h3>
-                <p style={{ fontSize: '0.75rem', color: '#15803d', margin: '0.3rem 0 0', fontWeight: 600 }}>Healthy: {healthyCount} | Sick: {sickAnimals.length}</p>
+                <p style={{ fontSize: '0.75rem', color: '#15803d', margin: '0.3rem 0 0', fontWeight: 600 }}>Ashram: {ashramFundedCount + sponsoredCount} | Taken Home: {takenHomeCount}</p>
               </div>
               <div style={{ backgroundColor: '#fafaf9', padding: '1.25rem', borderRadius: '12px', border: '1px solid #e7e5e4' }}>
                 <p style={{ fontSize: '0.8rem', color: '#78716c', fontWeight: 600, margin: 0 }}>Total Donations (80G)</p>
@@ -1150,50 +1205,63 @@ export default function AdminDashboardPage() {
                 <p style={{ fontSize: '0.75rem', color: '#78716c', margin: '0.3rem 0 0' }}>Receipts: {donationsList.length}</p>
               </div>
               <div style={{ backgroundColor: '#fafaf9', padding: '1.25rem', borderRadius: '12px', border: '1px solid #e7e5e4' }}>
-                <p style={{ fontSize: '0.8rem', color: '#78716c', fontWeight: 600, margin: 0 }}>Total Expenses</p>
-                <h3 style={{ fontSize: '1.75rem', fontWeight: 700, color: '#c2410c', margin: '0.25rem 0 0' }}>₹{totalExpenses.toLocaleString('en-IN')}</h3>
-                <p style={{ fontSize: '0.75rem', color: '#15803d', fontWeight: 700, margin: '0.3rem 0 0' }}>Net Balance: ₹{netTrustBalance.toLocaleString('en-IN')}</p>
+                <p style={{ fontSize: '0.8rem', color: '#78716c', fontWeight: 600, margin: 0 }}>Trust Bank Balance</p>
+                <h3 style={{ fontSize: '1.75rem', fontWeight: 700, color: '#15803d', margin: '0.25rem 0 0' }}>₹{trustBankBalance.toLocaleString('en-IN')}</h3>
+                <p style={{ fontSize: '0.75rem', color: '#c2410c', fontWeight: 600, margin: '0.3rem 0 0' }}>Personal Funds Invested: ₹{personalExpenses.toLocaleString('en-IN')}</p>
               </div>
               <div style={{ backgroundColor: '#fafaf9', padding: '1.25rem', borderRadius: '12px', border: '1px solid #e7e5e4' }}>
-                <p style={{ fontSize: '0.8rem', color: '#78716c', fontWeight: 600, margin: 0 }}>Active Sevadars & Vaccines</p>
-                <h3 style={{ fontSize: '1.75rem', fontWeight: 700, color: '#1e3a8a', margin: '0.25rem 0 0' }}>{staffList.length} Staff</h3>
-                <p style={{ fontSize: '0.75rem', color: '#b45309', fontWeight: 600, margin: '0.3rem 0 0' }}>Vaccines Due: {pendingVaccines}</p>
+                <p style={{ fontSize: '0.8rem', color: '#78716c', fontWeight: 600, margin: 0 }}>Total Expenses</p>
+                <h3 style={{ fontSize: '1.75rem', fontWeight: 700, color: '#c2410c', margin: '0.25rem 0 0' }}>₹{totalExpenses.toLocaleString('en-IN')}</h3>
+                <p style={{ fontSize: '0.75rem', color: '#78716c', margin: '0.3rem 0 0' }}>Total Bills: {expensesList.length}</p>
               </div>
             </div>
-          </div>
-        )}
 
-        {activeTab === 'users' && (
-          <div style={{ backgroundColor: '#ffffff', borderRadius: '16px', padding: '1.5rem', border: '1px solid #e7e5e4', overflowX: 'auto' }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.25rem', flexWrap: 'wrap', gap: '0.75rem' }}>
-              <h2 style={{ fontSize: '1.15rem', fontWeight: 700, margin: 0, color: '#1e3a8a' }}>👥 Trustee & User Management</h2>
-              <button type="button" onClick={() => setShowUserModal(true)} style={{ backgroundColor: '#1e3a8a', color: '#fff', border: 'none', padding: '0.5rem 1rem', borderRadius: '8px', fontSize: '0.85rem', fontWeight: 700, cursor: 'pointer' }}>
-                + Add Trustee
-              </button>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', gap: '1.25rem' }}>
+              {/* Pie Chart */}
+              <div style={{ backgroundColor: '#fafaf9', padding: '1.25rem', borderRadius: '12px', border: '1px solid #e7e5e4', display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
+                <h3 style={{ fontSize: '1rem', fontWeight: 700, margin: '0 0 1rem 0', color: '#1c1917', alignSelf: 'flex-start' }}>🥧 Expense Distribution (Pie Chart)</h3>
+                <div style={{ width: '170px', height: '170px', borderRadius: '50%', background: pieGradient, marginBottom: '1rem', boxShadow: '0 2px 8px rgba(0,0,0,0.08)' }} />
+                <div style={{ width: '100%', display: 'flex', flexDirection: 'column', gap: '0.4rem' }}>
+                  {categoryEntries.map(([cat, amt], idx) => {
+                    const pct = totalExpenses > 0 ? Math.round((amt / totalExpenses) * 100) : 0;
+                    return (
+                      <div key={cat} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '0.8rem' }}>
+                        <span style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', fontWeight: 600, color: '#44403c' }}>
+                          <span style={{ width: '10px', height: '10px', borderRadius: '2px', backgroundColor: pieColors[idx % pieColors.length], display: 'inline-block' }} />
+                          {cat}
+                        </span>
+                        <span style={{ fontWeight: 700 }}>{pct}%</span>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Bar Graph */}
+              <div style={{ backgroundColor: '#fafaf9', padding: '1.25rem', borderRadius: '12px', border: '1px solid #e7e5e4' }}>
+                <h3 style={{ fontSize: '1rem', fontWeight: 700, margin: '0 0 1rem 0', color: '#1c1917' }}>📈 Category-wise Expense Breakdown (Bar Graph)</h3>
+                {categoryEntries.length === 0 ? (
+                  <p style={{ fontSize: '0.85rem', color: '#78716c' }}>No expenses recorded yet.</p>
+                ) : (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
+                    {categoryEntries.map(([cat, amt], idx) => {
+                      const percentage = totalExpenses > 0 ? Math.round((amt / totalExpenses) * 100) : 0;
+                      return (
+                        <div key={cat} style={{ display: 'flex', flexDirection: 'column', gap: '0.25rem' }}>
+                          <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.82rem', fontWeight: 600, color: '#44403c' }}>
+                            <span>{cat}</span>
+                            <span>₹{amt.toLocaleString('en-IN')} ({percentage}%)</span>
+                          </div>
+                          <div style={{ width: '100%', backgroundColor: '#e7e5e4', borderRadius: '9999px', height: '10px', overflow: 'hidden' }}>
+                            <div style={{ width: `${percentage}%`, backgroundColor: pieColors[idx % pieColors.length], height: '100%', borderRadius: '9999px', transition: 'width 0.5s ease' }}></div>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
             </div>
-            <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: '0.85rem' }}>
-              <thead>
-                <tr style={{ borderBottom: '2px solid #e7e5e4', color: '#78716c' }}>
-                  <th style={{ padding: '0.6rem' }}>User ID</th>
-                  <th style={{ padding: '0.6rem' }}>Name</th>
-                  <th style={{ padding: '0.6rem' }}>Role</th>
-                  <th style={{ padding: '0.6rem', textAlign: 'right' }}>Actions</th>
-                </tr>
-              </thead>
-              <tbody>
-                {userList.map(u => (
-                  <tr key={u.id} style={{ borderBottom: '1px solid #f5f5f4' }}>
-                    <td style={{ padding: '0.6rem', fontWeight: 700, color: '#b45309' }}>{u.trustee_id}</td>
-                    <td style={{ padding: '0.6rem', fontWeight: 600 }}>{u.full_name}</td>
-                    <td style={{ padding: '0.6rem' }}>{u.role}</td>
-                    <td style={{ padding: '0.6rem', textAlign: 'right', whiteSpace: 'nowrap' }}>
-                      <button onClick={() => handleOpenEditUser(u)} style={{ marginRight: '0.3rem', padding: '0.25rem 0.5rem', fontSize: '0.75rem', border: '1px solid #d6d3d1', borderRadius: '4px', background: '#fff', cursor: 'pointer' }}>Edit</button>
-                      <button onClick={() => { setSelectedUserToEdit(u); setResetPwInput(''); setShowResetPwModal(true); }} style={{ padding: '0.25rem 0.5rem', fontSize: '0.75rem', border: '1px solid #fed7aa', borderRadius: '4px', background: '#fff7ed', color: '#c2410c', cursor: 'pointer' }}>Reset PW</button>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
           </div>
         )}
       </div>
@@ -1201,14 +1269,51 @@ export default function AdminDashboardPage() {
       {/* MODALS */}
       {showAnimalModal && (
         <div style={{ position: 'fixed', inset: 0, backgroundColor: 'rgba(0,0,0,0.5)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '1rem', zIndex: 110 }}>
-          <div style={{ backgroundColor: '#ffffff', borderRadius: '16px', maxWidth: '480px', width: '100%', padding: '1.5rem' }}>
-            <h3 style={{ fontSize: '1.2rem', fontWeight: 700, margin: '0 0 1rem 0' }}>{editingAnimalId ? 'Edit Animal & Sponsorship' : 'Enroll Animal'}</h3>
+          <div style={{ backgroundColor: '#ffffff', borderRadius: '16px', maxWidth: '480px', width: '100%', padding: '1.5rem', maxHeight: '90vh', overflowY: 'auto' }}>
+            <h3 style={{ fontSize: '1.2rem', fontWeight: 700, margin: '0 0 1rem 0' }}>{editingAnimalId ? 'Edit Animal & Adoption' : 'Enroll Animal'}</h3>
             <form onSubmit={handleSaveAnimal} style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
               <input required value={tagNumber} onChange={e => setTagNumber(e.target.value)} placeholder="Tag ID *" style={{ padding: '0.55rem', borderRadius: '6px', border: '1px solid #d6d3d1' }} />
               <input required value={name} onChange={e => setName(e.target.value)} placeholder="Name *" style={{ padding: '0.55rem', borderRadius: '6px', border: '1px solid #d6d3d1' }} />
-              <input required value={gender} onChange={e => setGender(e.target.value)} placeholder="Category *" style={{ padding: '0.55rem', borderRadius: '6px', border: '1px solid #d6d3d1' }} />
+              <input required value={gender} onChange={e => setGender(e.target.value)} placeholder="Category (Cow / Calf / Bull) *" style={{ padding: '0.55rem', borderRadius: '6px', border: '1px solid #d6d3d1' }} />
               <input required value={locationShed} onChange={e => setLocationShed(e.target.value)} placeholder="Shed *" style={{ padding: '0.55rem', borderRadius: '6px', border: '1px solid #d6d3d1' }} />
-              <input value={sponsorName} onChange={e => setSponsorName(e.target.value)} placeholder="Gau-Dattak Sponsor Name (Optional)" style={{ padding: '0.55rem', borderRadius: '6px', border: '1px solid #d6d3d1' }} />
+              
+              <div>
+                <label style={{ fontSize: '0.75rem', fontWeight: 700, color: '#57534e' }}>Adoption / Funding Status *</label>
+                <select value={adoptionType} onChange={e => setAdoptionType(e.target.value)} style={{ width: '100%', padding: '0.55rem', borderRadius: '6px', border: '1px solid #d6d3d1', boxSizing: 'border-box' }}>
+                  <option value="Ashram Funded">Ashram Funded (No Sponsor)</option>
+                  <option value="In-Ashram Gau-Dattak">In-Ashram Gau-Dattak (Sponsored in Ashram)</option>
+                  <option value="Adopted & Taken Home">Adopted & Taken Home (Outside Ashram)</option>
+                </select>
+              </div>
+
+              {adoptionType !== 'Ashram Funded' && (
+                <div style={{ backgroundColor: '#fafaf9', padding: '0.75rem', borderRadius: '8px', border: '1px solid #e7e5e4', display: 'flex', flexDirection: 'column', gap: '0.6rem' }}>
+                  <div>
+                    <label style={{ fontSize: '0.72rem', fontWeight: 700, color: '#57534e' }}>Adoption Plan Duration *</label>
+                    <select value={adoptionDuration} onChange={e => setAdoptionDuration(e.target.value)} style={{ width: '100%', padding: '0.5rem', borderRadius: '6px', border: '1px solid #d6d3d1', boxSizing: 'border-box' }}>
+                      <option value="1 Week">1 Week</option>
+                      <option value="1 Month">1 Month</option>
+                      <option value="3 Months">3 Months</option>
+                      <option value="6 Months">6 Months</option>
+                      <option value="1 Year">1 Year</option>
+                      <option value="Permanent / Lifetime">Permanent / Lifetime</option>
+                    </select>
+                  </div>
+                  <input required value={sponsorName} onChange={e => setSponsorName(e.target.value)} placeholder="Sponsor / Adopter Full Name *" style={{ padding: '0.5rem', borderRadius: '6px', border: '1px solid #d6d3d1' }} />
+                  <input value={adopterPhone} onChange={e => setAdopterPhone(e.target.value)} placeholder="Adopter Mobile Number (Optional)" style={{ padding: '0.5rem', borderRadius: '6px', border: '1px solid #d6d3d1' }} />
+                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.5rem' }}>
+                    <div>
+                      <label style={{ fontSize: '0.7rem', fontWeight: 700, color: '#57534e' }}>Start Date</label>
+                      <input type="date" value={adoptionStartDate} onChange={e => setAdoptionStartDate(e.target.value)} style={{ width: '100%', padding: '0.45rem', borderRadius: '6px', border: '1px solid #d6d3d1', boxSizing: 'border-box' }} />
+                    </div>
+                    <div>
+                      <label style={{ fontSize: '0.7rem', fontWeight: 700, color: '#57534e' }}>Renewal / End Date</label>
+                      <input type="date" value={adoptionEndDate} onChange={e => setAdoptionEndDate(e.target.value)} style={{ width: '100%', padding: '0.45rem', borderRadius: '6px', border: '1px solid #d6d3d1', boxSizing: 'border-box' }} />
+                    </div>
+                  </div>
+                </div>
+              )}
+
               <select value={healthStatus} onChange={e => setHealthStatus(e.target.value)} style={{ padding: '0.55rem', borderRadius: '6px', border: '1px solid #d6d3d1' }}>
                 <option value="Healthy">Healthy</option>
                 <option value="Under Treatment">Under Treatment</option>
@@ -1329,13 +1434,24 @@ export default function AdminDashboardPage() {
       {showDonationModal && (
         <div style={{ position: 'fixed', inset: 0, backgroundColor: 'rgba(0,0,0,0.5)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '1rem', zIndex: 110 }}>
           <div style={{ backgroundColor: '#ffffff', borderRadius: '16px', maxWidth: '480px', width: '100%', padding: '1.5rem', maxHeight: '90vh', overflowY: 'auto' }}>
-            <h3 style={{ fontSize: '1.2rem', fontWeight: 700, margin: '0 0 1rem 0', color: '#15803d' }}>{editingDonationId ? 'Edit Donation' : 'Record Donation'}</h3>
+            <h3 style={{ fontSize: '1.2rem', fontWeight: 700, margin: '0 0 0.5rem 0', color: '#15803d' }}>{editingDonationId ? 'Edit Donation' : 'Record Donation'}</h3>
             <form onSubmit={handleSaveDonation} style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
               <div>
                 <label style={{ fontSize: '0.75rem', fontWeight: 700, color: '#57534e' }}>Date *</label>
                 <input type="date" required value={donationDate} onChange={e => setDonationDate(e.target.value)} style={{ width: '100%', padding: '0.55rem', borderRadius: '6px', border: '1px solid #d6d3d1', boxSizing: 'border-box' }} />
               </div>
               <input required value={donorName} onChange={e => setDonorName(e.target.value)} placeholder="Donor Name *" style={{ padding: '0.55rem', borderRadius: '6px', border: '1px solid #d6d3d1' }} />
+              <div>
+                <label style={{ fontSize: '0.75rem', fontWeight: 700, color: '#57534e' }}>For Specific Animal / Gau-Dattak (Optional)</label>
+                <select value={donationCattleTag} onChange={e => setDonationCattleTag(e.target.value)} style={{ width: '100%', padding: '0.55rem', borderRadius: '6px', border: '1px solid #d6d3d1', boxSizing: 'border-box' }}>
+                  <option value="">-- General Trust Donation (All Animals) --</option>
+                  {cattleList.map(c => (
+                    <option key={c.id} value={c.tag_number}>
+                      {c.tag_number} - {c.name} {c.sponsor_name ? `(Sponsored by: ${c.sponsor_name})` : ''}
+                    </option>
+                  ))}
+                </select>
+              </div>
               <input value={donorPan} onChange={e => setDonorPan(e.target.value)} placeholder="PAN Number (For 80G)" style={{ padding: '0.55rem', borderRadius: '6px', border: '1px solid #d6d3d1', textTransform: 'uppercase' }} />
               <input type="number" required value={donationAmount} onChange={e => setDonationAmount(e.target.value)} placeholder="Amount (₹) *" style={{ padding: '0.55rem', borderRadius: '6px', border: '1px solid #d6d3d1' }} />
               <select value={paymentMode} onChange={e => setPaymentMode(e.target.value)} style={{ padding: '0.55rem', borderRadius: '6px', border: '1px solid #d6d3d1' }}>
@@ -1347,7 +1463,7 @@ export default function AdminDashboardPage() {
               {paymentMode !== 'Cash' && (
                 <input required value={donationTxnRef} onChange={e => setDonationTxnRef(e.target.value)} placeholder="Transaction / Reference Number *" style={{ padding: '0.55rem', borderRadius: '6px', border: '1px solid #d6d3d1' }} />
               )}
-              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.5rem', marginTop: '0.5rem' }}>
+              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.5rem' }}>
                 <button type="button" onClick={() => setShowDonationModal(false)} style={{ padding: '0.5rem 1rem', borderRadius: '6px', border: '1px solid #d6d3d1', backgroundColor: '#fff' }}>Cancel</button>
                 <button type="submit" style={{ padding: '0.5rem 1.2rem', borderRadius: '6px', border: 'none', backgroundColor: '#15803d', color: '#fff', fontWeight: 600 }}>Save</button>
               </div>
@@ -1378,13 +1494,23 @@ export default function AdminDashboardPage() {
               </div>
               <input required value={expenseTitle} onChange={e => setExpenseTitle(e.target.value)} placeholder="Expense Title / Description *" style={{ padding: '0.55rem', borderRadius: '6px', border: '1px solid #d6d3d1' }} />
               <input type="number" required value={expenseAmount} onChange={e => setExpenseAmount(e.target.value)} placeholder="Amount (₹) *" style={{ padding: '0.55rem', borderRadius: '6px', border: '1px solid #d6d3d1' }} />
-              <select value={expensePaymentMode} onChange={e => setExpensePaymentMode(e.target.value)} style={{ padding: '0.55rem', borderRadius: '6px', border: '1px solid #d6d3d1' }}>
-                <option value="Cash">Cash</option>
-                <option value="UPI">UPI</option>
-                <option value="Card">Card</option>
-                <option value="Cheque">Cheque</option>
-              </select>
-              {expensePaymentMode !== 'Cash' && (
+              <div>
+                <label style={{ fontSize: '0.75rem', fontWeight: 700, color: '#57534e' }}>Paid From (Source) *</label>
+                <select value={expensePaymentMode} onChange={e => setExpensePaymentMode(e.target.value)} style={{ width: '100%', padding: '0.55rem', borderRadius: '6px', border: '1px solid #d6d3d1', boxSizing: 'border-box' }}>
+                  <option value="Cash">Cash</option>
+                  <option value="Personal Funds">Personal Funds</option>
+                  <option value="UPI">UPI</option>
+                  <option value="Card">Card</option>
+                  <option value="Cheque">Cheque</option>
+                </select>
+              </div>
+              {expensePaymentMode === 'Personal Funds' && (
+                <div>
+                  <label style={{ fontSize: '0.75rem', fontWeight: 700, color: '#57534e' }}>Name of Trustee (Kisne Kiya) *</label>
+                  <input required value={expenseContributor} onChange={e => setExpenseContributor(e.target.value)} placeholder="Enter Name (e.g. Mataji) *" style={{ width: '100%', padding: '0.55rem', borderRadius: '6px', border: '1px solid #d6d3d1', boxSizing: 'border-box' }} />
+                </div>
+              )}
+              {expensePaymentMode !== 'Cash' && expensePaymentMode !== 'Personal Funds' && (
                 <input required value={expenseTxnRef} onChange={e => setExpenseTxnRef(e.target.value)} placeholder="Transaction Reference Number *" style={{ padding: '0.55rem', borderRadius: '6px', border: '1px solid #d6d3d1' }} />
               )}
               <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.5rem', marginTop: '0.5rem' }}>
@@ -1428,68 +1554,6 @@ export default function AdminDashboardPage() {
                 <button type="submit" style={{ padding: '0.5rem 1.2rem', borderRadius: '6px', border: 'none', backgroundColor: '#b45309', color: '#fff', fontWeight: 600 }}>Save</button>
               </div>
             </form>
-          </div>
-        </div>
-      )}
-
-      {showUserModal && (
-        <div style={{ position: 'fixed', inset: 0, backgroundColor: 'rgba(0,0,0,0.5)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '1rem', zIndex: 120 }}>
-          <div style={{ backgroundColor: '#ffffff', borderRadius: '16px', maxWidth: '460px', width: '100%', padding: '1.5rem' }}>
-            <h3 style={{ fontSize: '1.15rem', fontWeight: 700, margin: '0 0 1rem 0' }}>Add Trustee</h3>
-            <form onSubmit={handleCreateUser} style={{ display: 'flex', flexDirection: 'column', gap: '0.85rem' }}>
-              <input required value={newUserName} onChange={e => setNewUserName(e.target.value)} placeholder="Full Name *" style={{ padding: '0.55rem', borderRadius: '6px', border: '1px solid #d6d3d1' }} />
-              <input required value={newUserId} onChange={e => setNewUserId(e.target.value)} placeholder="User ID *" style={{ padding: '0.55rem', borderRadius: '6px', border: '1px solid #d6d3d1' }} />
-              <input type="password" required value={newUserPassword} onChange={e => setNewUserPassword(e.target.value)} placeholder="Password *" style={{ padding: '0.55rem', borderRadius: '6px', border: '1px solid #d6d3d1' }} />
-              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.5rem' }}>
-                <button type="button" onClick={() => setShowUserModal(false)} style={{ padding: '0.5rem 1rem', borderRadius: '6px', border: '1px solid #d6d3d1', backgroundColor: '#fff' }}>Cancel</button>
-                <button type="submit" style={{ padding: '0.5rem 1.2rem', borderRadius: '6px', border: 'none', backgroundColor: '#1e3a8a', color: '#fff', fontWeight: 700 }}>Create</button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
-
-      {showEditUserModal && selectedUserToEdit && (
-        <div style={{ position: 'fixed', inset: 0, backgroundColor: 'rgba(0,0,0,0.5)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '1rem', zIndex: 120 }}>
-          <div style={{ backgroundColor: '#ffffff', borderRadius: '16px', maxWidth: '460px', width: '100%', padding: '1.5rem' }}>
-            <h3 style={{ fontSize: '1.15rem', fontWeight: 700, margin: '0 0 1rem 0' }}>Edit Trustee</h3>
-            <form onSubmit={handleSaveEditUser} style={{ display: 'flex', flexDirection: 'column', gap: '0.85rem' }}>
-              <input required value={editUserName} onChange={e => setEditUserName(e.target.value)} placeholder="Full Name *" style={{ padding: '0.55rem', borderRadius: '6px', border: '1px solid #d6d3d1' }} />
-              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.5rem' }}>
-                <button type="button" onClick={() => setShowEditUserModal(false)} style={{ padding: '0.5rem 1rem', borderRadius: '6px', border: '1px solid #d6d3d1', backgroundColor: '#fff' }}>Cancel</button>
-                <button type="submit" style={{ padding: '0.5rem 1.2rem', borderRadius: '6px', border: 'none', backgroundColor: '#1e3a8a', color: '#fff', fontWeight: 700 }}>Update</button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
-
-      {showResetPwModal && selectedUserToEdit && (
-        <div style={{ position: 'fixed', inset: 0, backgroundColor: 'rgba(0,0,0,0.5)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '1rem', zIndex: 120 }}>
-          <div style={{ backgroundColor: '#ffffff', borderRadius: '16px', maxWidth: '420px', width: '100%', padding: '1.5rem' }}>
-            <h3 style={{ fontSize: '1.15rem', fontWeight: 700, margin: '0 0 1rem 0' }}>Reset Password</h3>
-            <form onSubmit={handleSaveResetPassword} style={{ display: 'flex', flexDirection: 'column', gap: '0.85rem' }}>
-              <input type="password" required value={resetPwInput} onChange={e => setResetPwInput(e.target.value)} placeholder="New Password *" style={{ padding: '0.55rem', borderRadius: '6px', border: '1px solid #d6d3d1' }} />
-              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.5rem' }}>
-                <button type="button" onClick={() => setShowResetPwModal(false)} style={{ padding: '0.5rem 1rem', borderRadius: '6px', border: '1px solid #d6d3d1', backgroundColor: '#fff' }}>Cancel</button>
-                <button type="submit" style={{ padding: '0.5rem 1.2rem', borderRadius: '6px', border: 'none', backgroundColor: '#c2410c', color: '#fff', fontWeight: 700 }}>Reset</button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
-
-      {receiptToPrint && (
-        <div style={{ position: 'fixed', inset: 0, backgroundColor: 'rgba(0,0,0,0.6)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '1rem', zIndex: 200 }}>
-          <div style={{ backgroundColor: '#fff', borderRadius: '12px', maxWidth: '600px', width: '100%', padding: '2rem', border: '2px solid #b45309' }}>
-            <h2 style={{ textAlign: 'center', color: '#b45309' }}>MAIYA JASHODA GAUV SEVA TRUST</h2>
-            <p><strong>Receipt No:</strong> {receiptToPrint.receipt_number}</p>
-            <p><strong>Donor Name:</strong> {receiptToPrint.donor_name}</p>
-            <p><strong>Amount:</strong> ₹{Number(receiptToPrint.amount).toLocaleString('en-IN')}</p>
-            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.5rem', marginTop: '1rem' }}>
-              <button onClick={() => setReceiptToPrint(null)} style={{ padding: '0.5rem 1rem' }}>Close</button>
-              <button onClick={() => window.print()} style={{ padding: '0.5rem 1.2rem', backgroundColor: '#15803d', color: '#fff' }}>Print</button>
-            </div>
           </div>
         </div>
       )}
