@@ -4,7 +4,10 @@ export async function POST(req: NextRequest) {
   try {
     const apiKey = process.env.GEMINI_API_KEY;
     if (!apiKey) {
-      return NextResponse.json({ error: 'GEMINI_API_KEY Vercel/env me set nahi hai.' }, { status: 500 });
+      return NextResponse.json(
+        { error: 'GEMINI_API_KEY Vercel/env me set nahi hai.' },
+        { status: 500 }
+      );
     }
 
     const formData = await req.formData();
@@ -34,30 +37,59 @@ Rules:
 - If payment source is unclear on a notebook/personal slip, set payment_mode to "Personal Funds" and contributor_name to "Sushanto".
 `;
 
-    const res = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${apiKey}`,
-      {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          contents: [
+    const payload = JSON.stringify({
+      contents: [
+        {
+          parts: [
+            { text: prompt },
             {
-              parts: [
-                { text: prompt },
-                { inline_data: { mime_type: file.type || 'image/jpeg', data: base64 } },
-              ],
+              inline_data: {
+                mime_type: file.type || 'image/jpeg',
+                data: base64,
+              },
             },
           ],
-          generationConfig: {
-            responseMimeType: 'application/json',
+        },
+      ],
+      generationConfig: {
+        responseMimeType: 'application/json',
+      },
+    });
+
+    const endpoint =
+      'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent';
+
+    const isLegacyKey = apiKey.startsWith('AIza');
+    const fetchUrl = isLegacyKey ? `${endpoint}?key=${apiKey}` : endpoint;
+
+    let res = await fetch(fetchUrl, {
+      method: 'POST',
+      headers: isLegacyKey
+        ? { 'Content-Type': 'application/json' }
+        : {
+            'Content-Type': 'application/json',
+            'x-goog-api-key': apiKey,
           },
-        }),
-      }
-    );
+      body: payload,
+    });
+
+    if (!res.ok && !isLegacyKey) {
+      res = await fetch(endpoint, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${apiKey}`,
+        },
+        body: payload,
+      });
+    }
 
     const data = await res.json();
     if (!res.ok) {
-      return NextResponse.json({ error: data?.error?.message || 'Gemini API error' }, { status: 500 });
+      return NextResponse.json(
+        { error: data?.error?.message || 'Gemini API error' },
+        { status: 500 }
+      );
     }
 
     const rawText = data?.candidates?.[0]?.content?.parts?.[0]?.text || '{}';
@@ -66,6 +98,9 @@ Rules:
 
     return NextResponse.json({ ok: true, data: parsed });
   } catch (err: any) {
-    return NextResponse.json({ error: err?.message || 'Photo parse fail ho gaya' }, { status: 500 });
+    return NextResponse.json(
+      { error: err?.message || 'Photo parse fail ho gaya' },
+      { status: 500 }
+    );
   }
 }
