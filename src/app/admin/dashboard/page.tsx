@@ -22,6 +22,18 @@ function getCategoryMeta(cat?: string) {
   };
 }
 
+type ScannedExpenseDraft = {
+  date: string;
+  category: string;
+  title: string;
+  amount: string;
+  payment_mode: string;
+  contributor_name: string;
+  bill_number: string;
+  review_status: 'Cleared' | 'Joint Decision' | 'Hold';
+  review_note: string;
+};
+
 export default function AdminDashboardPage() {
   const [profile, setProfile] = useState<any>(null);
   const [trustees, setTrustees] = useState<any[]>([]);
@@ -111,6 +123,8 @@ export default function AdminDashboardPage() {
   const [categoryFilter, setCategoryFilter] = useState<string>('ALL');
   const [scanningBill, setScanningBill] = useState(false);
   const [aiFilledNotice, setAiFilledNotice] = useState(false);
+  const [scannedEntries, setScannedEntries] = useState<ScannedExpenseDraft[]>([]);
+  const [savingBatch, setSavingBatch] = useState(false);
 
   const [staffList, setStaffList] = useState<any[]>([]);
   const [showStaffModal, setShowStaffModal] = useState(false);
@@ -227,39 +241,67 @@ export default function AdminDashboardPage() {
     loadAdminData();
   }, []);
 
+  function resolveCategoryFromItem(title?: string, category?: string) {
+    const lowerTitle = String(title || '').toLowerCase();
+    if (lowerTitle.includes('dhoop') || lowerTitle.includes('dhup') || lowerTitle.includes('puja') || lowerTitle.includes('agarbatti')) {
+      return 'Puja & Miscellaneous';
+    }
+    if (lowerTitle.includes('grass') || lowerTitle.includes('chara') || lowerTitle.includes('bhusa') || lowerTitle.includes('fodder')) {
+      return 'Fodder & Feed';
+    }
+    return category && EXPENSE_CATEGORY_META[category] ? category : 'Fodder & Feed';
+  }
+
+  function applySingleEntryToForm(d: any) {
+    if (d.date) setExpenseDate(d.date);
+    const resolvedCat = resolveCategoryFromItem(d.title, d.category);
+    if (d.title) setExpenseTitle(d.title);
+    setExpenseCategory(resolvedCat);
+    if (d.amount) setExpenseAmount(String(d.amount));
+    if (d.bill_number) setExpenseBillNo(String(d.bill_number));
+    if (d.payment_mode === 'Personal Funds') {
+      setExpensePaymentMode('Personal Funds');
+      setExpenseContributor(d.contributor_name || 'Sushanto');
+    } else if (d.payment_mode) {
+      setExpensePaymentMode(d.payment_mode);
+      if (d.bill_number) setExpenseTxnRef(String(d.bill_number));
+    }
+  }
+
   async function handleScanExpensePhoto(file: File | null) {
     if (!file) return;
     setScanningBill(true);
     setAiFilledNotice(false);
+    setScannedEntries([]);
     try {
       const fd = new FormData();
       fd.append('file', file);
       const res = await fetch('/api/parse-voucher', { method: 'POST', body: fd });
       const json = await res.json();
-      const d = json?.data;
-      if (res.ok && d) {
-        if (d.date) setExpenseDate(d.date);
-        if (d.title) {
-          setExpenseTitle(d.title);
-          const lowerTitle = String(d.title).toLowerCase();
-          if (lowerTitle.includes('dhoop') || lowerTitle.includes('dhup') || lowerTitle.includes('puja') || lowerTitle.includes('agarbatti')) {
-            setExpenseCategory('Puja & Miscellaneous');
-          } else if (lowerTitle.includes('grass') || lowerTitle.includes('chara') || lowerTitle.includes('bhusa') || lowerTitle.includes('fodder')) {
-            setExpenseCategory('Fodder & Feed');
-          } else if (d.category) {
-            setExpenseCategory(d.category);
-          }
-        } else if (d.category) {
-          setExpenseCategory(d.category);
-        }
-        if (d.amount) setExpenseAmount(String(d.amount));
-        if (d.bill_number) setExpenseBillNo(String(d.bill_number));
-        if (d.payment_mode === 'Personal Funds') {
-          setExpensePaymentMode('Personal Funds');
-          setExpenseContributor(d.contributor_name || 'Sushanto');
-        } else if (d.payment_mode) {
-          setExpensePaymentMode(d.payment_mode);
-          if (d.bill_number) setExpenseTxnRef(String(d.bill_number));
+
+      const rawList = Array.isArray(json?.entries) && json.entries.length > 0
+        ? json.entries
+        : json?.data
+          ? [json.data]
+          : [];
+
+      if (res.ok && rawList.length > 0) {
+        if (rawList.length === 1) {
+          applySingleEntryToForm(rawList[0]);
+        } else {
+          const today = new Date().toISOString().split('T')[0];
+          const mapped: ScannedExpenseDraft[] = rawList.map((item: any) => ({
+            date: item.date || expenseDate || today,
+            category: resolveCategoryFromItem(item.title, item.category),
+            title: item.title || '',
+            amount: item.amount ? String(item.amount) : '',
+            payment_mode: item.payment_mode || 'Personal Funds',
+            contributor_name: item.contributor_name || 'Sushanto',
+            bill_number: item.bill_number ? String(item.bill_number) : '',
+            review_status: 'Cleared',
+            review_note: '',
+          }));
+          setScannedEntries(mapped);
         }
         setAiFilledNotice(true);
       } else {
@@ -269,6 +311,51 @@ export default function AdminDashboardPage() {
       alert('Scan failed. Aap manually form bhar kar save kar sakte hain.');
     } finally {
       setScanningBill(false);
+    }
+  }
+
+  async function handleSaveBatchExpenses() {
+    if (scannedEntries.length === 0) return;
+    setSavingBatch(true);
+    try {
+      const payloads: any[] = [];
+      for (let i = 0; i < scannedEntries.length; i++) {
+        const row = scannedEntries[i];
+        const amt = Number(row.amount);
+        if (!row.title.trim() || !Number.isFinite(amt) || amt <= 0) {
+          alert(`Entry #${i + 1} me valid title aur amount daalein.`);
+          setSavingBatch(false);
+          return;
+        }
+        const isPersonal = row.payment_mode === 'Personal Funds';
+        payloads.push({
+          title: row.title.trim(),
+          category: resolveCategoryFromItem(row.title, row.category),
+          amount: amt,
+          payment_mode: isPersonal ? `Personal Funds (${row.contributor_name.trim() || 'Trustee'})` : (row.payment_mode || 'Cash'),
+          transaction_ref: isPersonal ? (row.contributor_name.trim() || null) : (row.bill_number.trim() || null),
+          paid_to: expensePaidTo.trim() || null,
+          bill_number: row.bill_number.trim() || null,
+          expense_date: row.date || new Date().toISOString().split('T')[0],
+          review_status: row.review_status || 'Cleared',
+          review_note: row.review_status !== 'Cleared' ? (row.review_note.trim() || null) : null,
+        });
+      }
+
+      const { error } = await supabase.from('expenses').insert(payloads);
+      if (error) {
+        alert('Error saving batch expenses: ' + error.message);
+        setSavingBatch(false);
+        return;
+      }
+
+      setScannedEntries([]);
+      setShowExpenseModal(false);
+      setAiFilledNotice(false);
+      await loadAdminData();
+      alert(`${payloads.length} entries successfully save ho gayi.`);
+    } finally {
+      setSavingBatch(false);
     }
   }
 
@@ -537,6 +624,10 @@ export default function AdminDashboardPage() {
 
   async function handleSaveExpense(e: React.FormEvent) {
     e.preventDefault();
+    if (scannedEntries.length > 1) {
+      await handleSaveBatchExpenses();
+      return;
+    }
     const amt = Number(expenseAmount);
     if (!expenseTitle || isNaN(amt) || amt <= 0) return;
     setSubmitting(true);
@@ -587,6 +678,7 @@ export default function AdminDashboardPage() {
       setReviewStatus('Cleared');
       setReviewNote('');
       setAiFilledNotice(false);
+      setScannedEntries([]);
       await loadAdminData();
     }
     setSubmitting(false);
@@ -783,7 +875,6 @@ export default function AdminDashboardPage() {
   }
 
   const sickAnimals = cattleList.filter(c => c.health_status === 'Under Treatment' || c.health_status === 'Critical');
-  const healthyCount = cattleList.filter(c => c.health_status === 'Healthy').length;
   const ashramFundedCount = cattleList.filter(c => !c.adoption_type || c.adoption_type === 'Ashram Funded').length;
   const sponsoredCount = cattleList.filter(c => c.adoption_type === 'In-Ashram Gau-Dattak').length;
   const takenHomeCount = cattleList.filter(c => c.adoption_type === 'Adopted & Taken Home').length;
@@ -823,6 +914,7 @@ export default function AdminDashboardPage() {
   const pendingVaccines = vaccinationsList.filter(v => v.status === 'Pending').length;
   const sickCattleList = cattleList.filter(c => c.health_status === 'Under Treatment' || c.health_status === 'Critical');
   const activeCatMeta = getCategoryMeta(expenseCategory);
+  const batchTotal = scannedEntries.reduce((sum, item) => sum + (Number(item.amount) || 0), 0);
 
   if (loading) {
     return (
@@ -898,24 +990,24 @@ export default function AdminDashboardPage() {
                   Ashram Funded: {ashramFundedCount} &bull; In-Ashram Sponsored: {sponsoredCount} &bull; Taken Home: {takenHomeCount}
                 </p>
               </div>
-              <button 
+              <button
                 type="button"
-                onClick={() => { 
-                  setEditingAnimalId(null); 
-                  setTagNumber(''); 
-                  setName(''); 
-                  setGender('Cow'); 
+                onClick={() => {
+                  setEditingAnimalId(null);
+                  setTagNumber('');
+                  setName('');
+                  setGender('Cow');
                   setLocationShed('Main Shelter');
                   setHealthStatus('Healthy');
                   setAdoptionType('Ashram Funded');
                   setAdoptionDuration('1 Month');
-                  setSponsorName(''); 
+                  setSponsorName('');
                   setAdopterPhone('');
                   setAdoptionStartDate('');
                   setAdoptionEndDate('');
-                  setMotherTag(''); 
-                  setShowAnimalModal(true); 
-                }} 
+                  setMotherTag('');
+                  setShowAnimalModal(true);
+                }}
                 style={{ backgroundColor: '#b45309', color: '#ffffff', fontWeight: 600, fontSize: '0.85rem', padding: '0.5rem 1rem', borderRadius: '8px', border: 'none', cursor: 'pointer' }}
               >
                 + Enroll New Animal
@@ -1302,6 +1394,7 @@ export default function AdminDashboardPage() {
                   setReviewStatus('Cleared');
                   setReviewNote('');
                   setAiFilledNotice(false);
+                  setScannedEntries([]);
                   setShowExpenseModal(true);
                 }}
                 style={{ backgroundColor: '#c2410c', color: '#ffffff', fontWeight: 600, fontSize: '0.85rem', padding: '0.5rem 1rem', borderRadius: '8px', border: 'none', cursor: 'pointer' }}
@@ -1414,6 +1507,7 @@ export default function AdminDashboardPage() {
                           setReviewStatus((exp.review_status as 'Cleared' | 'Joint Decision' | 'Hold') || 'Cleared');
                           setReviewNote(exp.review_note || '');
                           setAiFilledNotice(false);
+                          setScannedEntries([]);
                           setShowExpenseModal(true);
                         }} style={{ marginRight: '0.3rem', padding: '0.2rem 0.4rem', fontSize: '0.75rem', border: '1px solid #d6d3d1', borderRadius: '4px', background: '#fff', cursor: 'pointer' }}>Edit</button>
                         <button onClick={() => handleDeleteExpense(exp.id)} style={{ padding: '0.2rem 0.4rem', fontSize: '0.75rem', border: '1px solid #fecaca', borderRadius: '4px', background: '#fef2f2', color: '#b91c1c', cursor: 'pointer' }}>Delete</button>
@@ -1527,7 +1621,6 @@ export default function AdminDashboardPage() {
             </div>
 
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', gap: '1.25rem' }}>
-              {/* Pie Chart */}
               <div style={{ backgroundColor: '#fafaf9', padding: '1.25rem', borderRadius: '12px', border: '1px solid #e7e5e4', display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
                 <h3 style={{ fontSize: '1rem', fontWeight: 700, margin: '0 0 1rem 0', color: '#1c1917', alignSelf: 'flex-start' }}>🥧 Expense Distribution (Pie Chart)</h3>
                 <div style={{ width: '170px', height: '170px', borderRadius: '50%', background: pieGradient, marginBottom: '1rem', boxShadow: '0 2px 8px rgba(0,0,0,0.08)' }} />
@@ -1547,7 +1640,6 @@ export default function AdminDashboardPage() {
                 </div>
               </div>
 
-              {/* Bar Graph */}
               <div style={{ backgroundColor: '#fafaf9', padding: '1.25rem', borderRadius: '12px', border: '1px solid #e7e5e4' }}>
                 <h3 style={{ fontSize: '1rem', fontWeight: 700, margin: '0 0 1rem 0', color: '#1c1917' }}>📈 Category-wise Expense Breakdown (Bar Graph)</h3>
                 {categoryEntries.length === 0 ? (
@@ -1818,71 +1910,192 @@ export default function AdminDashboardPage() {
 
       {showExpenseModal && (
         <div style={{ position: 'fixed', inset: 0, backgroundColor: 'rgba(0,0,0,0.5)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '1rem', zIndex: 110 }}>
-          <div style={{ backgroundColor: '#ffffff', borderRadius: '16px', maxWidth: '460px', width: '100%', padding: '1.5rem', maxHeight: '90vh', overflowY: 'auto' }}>
+          <div style={{ backgroundColor: '#ffffff', borderRadius: '16px', maxWidth: '520px', width: '100%', padding: '1.5rem', maxHeight: '90vh', overflowY: 'auto' }}>
             <h3 style={{ fontSize: '1.2rem', fontWeight: 700, margin: '0 0 1rem 0' }}>{editingExpenseId ? 'Edit Expense' : 'Record Expense'}</h3>
             <form onSubmit={handleSaveExpense} style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
               <div style={{ backgroundColor: '#fafaf9', padding: '0.7rem', borderRadius: '8px', border: '1px dashed #d6d3d1', display: 'flex', flexDirection: 'column', gap: '0.35rem' }}>
-                <label style={{ fontSize: '0.75rem', fontWeight: 700, color: '#57534e' }}>📷 Scan Bill / Notebook Photo (AI Auto-Fill, Editable)</label>
-                <input type="file" accept="image/*" capture="environment" disabled={scanningBill} onChange={e => handleScanExpensePhoto(e.target.files?.[0] || null)} />
+                <label style={{ fontSize: '0.75rem', fontWeight: 700, color: '#57534e' }}>📷 Scan Bill / Notebook Photo (AI Auto-Fill, Multi-Entry Editable)</label>
+                <input type="file" accept="image/*" capture="environment" disabled={scanningBill || savingBatch} onChange={e => handleScanExpensePhoto(e.target.files?.[0] || null)} />
                 {scanningBill && <span style={{ fontSize: '0.75rem', color: '#b45309', fontWeight: 600 }}>Reading photo with AI...</span>}
-                {aiFilledNotice && <span style={{ fontSize: '0.75rem', color: '#15803d', fontWeight: 600 }}>AI ne fields bhar diye hain — verify/edit karke save karein.</span>}
+                {aiFilledNotice && (
+                  <span style={{ fontSize: '0.75rem', color: '#15803d', fontWeight: 600 }}>
+                    {scannedEntries.length > 1
+                      ? `${scannedEntries.length} notebook entries mili hain — neeche review/edit karke Save All karein.`
+                      : 'AI ne fields bhar diye hain — verify/edit karke save karein.'}
+                  </span>
+                )}
               </div>
 
-              <div>
-                <label style={{ fontSize: '0.75rem', fontWeight: 700, color: '#57534e' }}>Date *</label>
-                <input type="date" required value={expenseDate} onChange={e => setExpenseDate(e.target.value)} style={{ width: '100%', padding: '0.55rem', borderRadius: '6px', border: '1px solid #d6d3d1', boxSizing: 'border-box' }} />
-              </div>
-              <div>
-                <label style={{ fontSize: '0.75rem', fontWeight: 700, color: '#57534e' }}>Category *</label>
-                <select value={expenseCategory} onChange={e => setExpenseCategory(e.target.value)} style={{ width: '100%', padding: '0.55rem', borderRadius: '6px', border: `2px solid ${activeCatMeta.border}`, boxSizing: 'border-box' }}>
-                  <option value="Fodder & Feed">01 • Grass & Fodder (Green)</option>
-                  <option value="Puja & Miscellaneous">02 • Puja & Samagri (Orange)</option>
-                  <option value="Medical & Treatment">03 • Medical & Treatment (Red)</option>
-                  <option value="Staff Salary">04 • Staff Salary (Blue)</option>
-                  <option value="Maintenance & Repairs">05 • Maintenance & Repairs (Amber)</option>
-                  <option value="Electricity & Utility">06 • Electricity & Utility (Teal)</option>
-                </select>
-                <div style={{ marginTop: '0.35rem', padding: '0.3rem 0.6rem', borderRadius: '6px', backgroundColor: activeCatMeta.bg, color: activeCatMeta.text, borderLeft: `4px solid ${activeCatMeta.text}`, fontSize: '0.75rem', fontWeight: 700 }}>
-                  Index #{activeCatMeta.code} — {activeCatMeta.label}
+              {scannedEntries.length > 1 ? (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem', backgroundColor: '#fffbeb', border: '1px solid #fcd34d', borderRadius: '10px', padding: '0.85rem' }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.4rem' }}>
+                    <strong style={{ fontSize: '0.9rem', color: '#92400e' }}>📒 Scanned Notebook Entries ({scannedEntries.length})</strong>
+                    <span style={{ fontSize: '0.82rem', fontWeight: 700, color: '#1c1917' }}>Total: ₹{batchTotal.toLocaleString('en-IN')}</span>
+                  </div>
+
+                  {scannedEntries.map((row, idx) => {
+                    const rowMeta = getCategoryMeta(row.category);
+                    return (
+                      <div key={idx} style={{ backgroundColor: '#ffffff', border: '1px solid #e7e5e4', borderLeft: `4px solid ${rowMeta.text}`, borderRadius: '8px', padding: '0.7rem', display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                          <span style={{ fontSize: '0.75rem', fontWeight: 700, color: '#57534e' }}>Entry #{idx + 1}</span>
+                          <button
+                            type="button"
+                            onClick={() => setScannedEntries(prev => prev.filter((_, i) => i !== idx))}
+                            style={{ fontSize: '0.72rem', color: '#b91c1c', background: '#fef2f2', border: '1px solid #fecaca', borderRadius: '4px', padding: '0.15rem 0.45rem', cursor: 'pointer' }}
+                          >
+                            Remove
+                          </button>
+                        </div>
+
+                        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.45rem' }}>
+                          <input
+                            type="date"
+                            value={row.date}
+                            onChange={e => setScannedEntries(prev => prev.map((r, i) => i === idx ? { ...r, date: e.target.value } : r))}
+                            style={{ padding: '0.45rem', borderRadius: '6px', border: '1px solid #d6d3d1', fontSize: '0.8rem' }}
+                          />
+                          <input
+                            type="number"
+                            value={row.amount}
+                            onChange={e => setScannedEntries(prev => prev.map((r, i) => i === idx ? { ...r, amount: e.target.value } : r))}
+                            placeholder="Amount (₹)"
+                            style={{ padding: '0.45rem', borderRadius: '6px', border: '1px solid #d6d3d1', fontSize: '0.8rem' }}
+                          />
+                        </div>
+
+                        <input
+                          value={row.title}
+                          onChange={e => setScannedEntries(prev => prev.map((r, i) => i === idx ? { ...r, title: e.target.value } : r))}
+                          placeholder="Title / Item description"
+                          style={{ padding: '0.45rem', borderRadius: '6px', border: '1px solid #d6d3d1', fontSize: '0.8rem' }}
+                        />
+
+                        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.45rem' }}>
+                          <select
+                            value={row.category}
+                            onChange={e => setScannedEntries(prev => prev.map((r, i) => i === idx ? { ...r, category: e.target.value } : r))}
+                            style={{ padding: '0.45rem', borderRadius: '6px', border: '1px solid #d6d3d1', fontSize: '0.78rem' }}
+                          >
+                            <option value="Fodder & Feed">01 • Grass & Fodder</option>
+                            <option value="Puja & Miscellaneous">02 • Puja & Samagri</option>
+                            <option value="Medical & Treatment">03 • Medical & Vet</option>
+                            <option value="Staff Salary">04 • Staff Salary</option>
+                            <option value="Maintenance & Repairs">05 • Maintenance</option>
+                            <option value="Electricity & Utility">06 • Electricity & Utility</option>
+                          </select>
+
+                          <select
+                            value={row.review_status}
+                            onChange={e => setScannedEntries(prev => prev.map((r, i) => i === idx ? { ...r, review_status: e.target.value as 'Cleared' | 'Joint Decision' | 'Hold' } : r))}
+                            style={{ padding: '0.45rem', borderRadius: '6px', border: '1px solid #d6d3d1', fontSize: '0.78rem' }}
+                          >
+                            <option value="Cleared">Cleared</option>
+                            <option value="Joint Decision">🟡 Joint Decision</option>
+                            <option value="Hold">🔴 Hold</option>
+                          </select>
+                        </div>
+
+                        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.45rem' }}>
+                          <select
+                            value={row.payment_mode}
+                            onChange={e => setScannedEntries(prev => prev.map((r, i) => i === idx ? { ...r, payment_mode: e.target.value } : r))}
+                            style={{ padding: '0.45rem', borderRadius: '6px', border: '1px solid #d6d3d1', fontSize: '0.78rem' }}
+                          >
+                            <option value="Personal Funds">Personal Funds</option>
+                            <option value="Cash">Cash</option>
+                            <option value="UPI">UPI</option>
+                            <option value="Card">Card</option>
+                            <option value="Cheque">Cheque</option>
+                          </select>
+                          <input
+                            value={row.bill_number}
+                            onChange={e => setScannedEntries(prev => prev.map((r, i) => i === idx ? { ...r, bill_number: e.target.value } : r))}
+                            placeholder="Bill / Parchi No."
+                            style={{ padding: '0.45rem', borderRadius: '6px', border: '1px solid #d6d3d1', fontSize: '0.8rem' }}
+                          />
+                        </div>
+                      </div>
+                    );
+                  })}
+
+                  <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.5rem', marginTop: '0.25rem' }}>
+                    <button
+                      type="button"
+                      onClick={() => setScannedEntries([])}
+                      style={{ padding: '0.5rem 0.9rem', borderRadius: '6px', border: '1px solid #d6d3d1', backgroundColor: '#fff', fontSize: '0.82rem', cursor: 'pointer' }}
+                    >
+                      Single Form Mode
+                    </button>
+                    <button
+                      type="button"
+                      disabled={savingBatch}
+                      onClick={handleSaveBatchExpenses}
+                      style={{ padding: '0.5rem 1.1rem', borderRadius: '6px', border: 'none', backgroundColor: '#15803d', color: '#fff', fontWeight: 700, fontSize: '0.82rem', cursor: 'pointer' }}
+                    >
+                      {savingBatch ? 'Saving All...' : `Save All Entries (${scannedEntries.length})`}
+                    </button>
+                  </div>
                 </div>
-              </div>
-              <input required value={expenseTitle} onChange={e => setExpenseTitle(e.target.value)} placeholder="Expense Title / Description (e.g. Google dhoop / Grass) *" style={{ padding: '0.55rem', borderRadius: '6px', border: '1px solid #d6d3d1' }} />
-              <input type="number" required value={expenseAmount} onChange={e => setExpenseAmount(e.target.value)} placeholder="Amount (₹) *" style={{ padding: '0.55rem', borderRadius: '6px', border: '1px solid #d6d3d1' }} />
-              <input value={expenseBillNo} onChange={e => setExpenseBillNo(e.target.value)} placeholder="Bill / Parchi No. (Optional)" style={{ padding: '0.55rem', borderRadius: '6px', border: '1px solid #d6d3d1' }} />
-              <div>
-                <label style={{ fontSize: '0.75rem', fontWeight: 700, color: '#57534e' }}>Paid From (Source) *</label>
-                <select value={expensePaymentMode} onChange={e => setExpensePaymentMode(e.target.value)} style={{ width: '100%', padding: '0.55rem', borderRadius: '6px', border: '1px solid #d6d3d1', boxSizing: 'border-box' }}>
-                  <option value="Cash">Cash</option>
-                  <option value="Personal Funds">Personal Funds</option>
-                  <option value="UPI">UPI</option>
-                  <option value="Card">Card</option>
-                  <option value="Cheque">Cheque</option>
-                </select>
-              </div>
-              {expensePaymentMode === 'Personal Funds' && (
-                <div>
-                  <label style={{ fontSize: '0.75rem', fontWeight: 700, color: '#57534e' }}>Name of Trustee (Kisne Kiya) *</label>
-                  <input required value={expenseContributor} onChange={e => setExpenseContributor(e.target.value)} placeholder="Enter Name (e.g. Sushanto / Mataji) *" style={{ width: '100%', padding: '0.55rem', borderRadius: '6px', border: '1px solid #d6d3d1', boxSizing: 'border-box' }} />
-                </div>
+              ) : (
+                <>
+                  <div>
+                    <label style={{ fontSize: '0.75rem', fontWeight: 700, color: '#57534e' }}>Date *</label>
+                    <input type="date" required value={expenseDate} onChange={e => setExpenseDate(e.target.value)} style={{ width: '100%', padding: '0.55rem', borderRadius: '6px', border: '1px solid #d6d3d1', boxSizing: 'border-box' }} />
+                  </div>
+                  <div>
+                    <label style={{ fontSize: '0.75rem', fontWeight: 700, color: '#57534e' }}>Category *</label>
+                    <select value={expenseCategory} onChange={e => setExpenseCategory(e.target.value)} style={{ width: '100%', padding: '0.55rem', borderRadius: '6px', border: `2px solid ${activeCatMeta.border}`, boxSizing: 'border-box' }}>
+                      <option value="Fodder & Feed">01 • Grass & Fodder (Green)</option>
+                      <option value="Puja & Miscellaneous">02 • Puja & Samagri (Orange)</option>
+                      <option value="Medical & Treatment">03 • Medical & Treatment (Red)</option>
+                      <option value="Staff Salary">04 • Staff Salary (Blue)</option>
+                      <option value="Maintenance & Repairs">05 • Maintenance & Repairs (Amber)</option>
+                      <option value="Electricity & Utility">06 • Electricity & Utility (Teal)</option>
+                    </select>
+                    <div style={{ marginTop: '0.35rem', padding: '0.3rem 0.6rem', borderRadius: '6px', backgroundColor: activeCatMeta.bg, color: activeCatMeta.text, borderLeft: `4px solid ${activeCatMeta.text}`, fontSize: '0.75rem', fontWeight: 700 }}>
+                      Index #{activeCatMeta.code} — {activeCatMeta.label}
+                    </div>
+                  </div>
+                  <input required value={expenseTitle} onChange={e => setExpenseTitle(e.target.value)} placeholder="Expense Title / Description (e.g. Google dhoop / Grass) *" style={{ padding: '0.55rem', borderRadius: '6px', border: '1px solid #d6d3d1' }} />
+                  <input type="number" required value={expenseAmount} onChange={e => setExpenseAmount(e.target.value)} placeholder="Amount (₹) *" style={{ padding: '0.55rem', borderRadius: '6px', border: '1px solid #d6d3d1' }} />
+                  <input value={expenseBillNo} onChange={e => setExpenseBillNo(e.target.value)} placeholder="Bill / Parchi No. (Optional)" style={{ padding: '0.55rem', borderRadius: '6px', border: '1px solid #d6d3d1' }} />
+                  <div>
+                    <label style={{ fontSize: '0.75rem', fontWeight: 700, color: '#57534e' }}>Paid From (Source) *</label>
+                    <select value={expensePaymentMode} onChange={e => setExpensePaymentMode(e.target.value)} style={{ width: '100%', padding: '0.55rem', borderRadius: '6px', border: '1px solid #d6d3d1', boxSizing: 'border-box' }}>
+                      <option value="Cash">Cash</option>
+                      <option value="Personal Funds">Personal Funds</option>
+                      <option value="UPI">UPI</option>
+                      <option value="Card">Card</option>
+                      <option value="Cheque">Cheque</option>
+                    </select>
+                  </div>
+                  {expensePaymentMode === 'Personal Funds' && (
+                    <div>
+                      <label style={{ fontSize: '0.75rem', fontWeight: 700, color: '#57534e' }}>Name of Trustee (Kisne Kiya) *</label>
+                      <input required value={expenseContributor} onChange={e => setExpenseContributor(e.target.value)} placeholder="Enter Name (e.g. Sushanto / Mataji) *" style={{ width: '100%', padding: '0.55rem', borderRadius: '6px', border: '1px solid #d6d3d1', boxSizing: 'border-box' }} />
+                    </div>
+                  )}
+                  {expensePaymentMode !== 'Cash' && expensePaymentMode !== 'Personal Funds' && (
+                    <input required value={expenseTxnRef} onChange={e => setExpenseTxnRef(e.target.value)} placeholder="Transaction Reference Number *" style={{ padding: '0.55rem', borderRadius: '6px', border: '1px solid #d6d3d1' }} />
+                  )}
+                  <div>
+                    <label style={{ fontSize: '0.75rem', fontWeight: 700, color: '#57534e' }}>Joint Decision Mark</label>
+                    <select value={reviewStatus} onChange={e => setReviewStatus(e.target.value as 'Cleared' | 'Joint Decision' | 'Hold')} style={{ width: '100%', padding: '0.55rem', borderRadius: '6px', border: '1px solid #d6d3d1', boxSizing: 'border-box' }}>
+                      <option value="Cleared">Cleared (No Sitting Needed)</option>
+                      <option value="Joint Decision">🟡 Joint Decision (With Mataji)</option>
+                      <option value="Hold">🔴 Hold / Recheck</option>
+                    </select>
+                  </div>
+                  {reviewStatus !== 'Cleared' && (
+                    <input value={reviewNote} onChange={e => setReviewNote(e.target.value)} placeholder="Short note for sitting" style={{ padding: '0.55rem', borderRadius: '6px', border: '1px solid #d6d3d1' }} />
+                  )}
+                  <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.5rem', marginTop: '0.5rem' }}>
+                    <button type="button" onClick={() => setShowExpenseModal(false)} style={{ padding: '0.5rem 1rem', borderRadius: '6px', border: '1px solid #d6d3d1', backgroundColor: '#fff' }}>Cancel</button>
+                    <button type="submit" disabled={submitting} style={{ padding: '0.5rem 1.2rem', borderRadius: '6px', border: 'none', backgroundColor: '#c2410c', color: '#fff', fontWeight: 600 }}>{submitting ? 'Saving...' : 'Save'}</button>
+                  </div>
+                </>
               )}
-              {expensePaymentMode !== 'Cash' && expensePaymentMode !== 'Personal Funds' && (
-                <input required value={expenseTxnRef} onChange={e => setExpenseTxnRef(e.target.value)} placeholder="Transaction Reference Number *" style={{ padding: '0.55rem', borderRadius: '6px', border: '1px solid #d6d3d1' }} />
-              )}
-              <div>
-                <label style={{ fontSize: '0.75rem', fontWeight: 700, color: '#57534e' }}>Joint Decision Mark</label>
-                <select value={reviewStatus} onChange={e => setReviewStatus(e.target.value as 'Cleared' | 'Joint Decision' | 'Hold')} style={{ width: '100%', padding: '0.55rem', borderRadius: '6px', border: '1px solid #d6d3d1', boxSizing: 'border-box' }}>
-                  <option value="Cleared">Cleared (No Sitting Needed)</option>
-                  <option value="Joint Decision">🟡 Joint Decision (With Mataji)</option>
-                  <option value="Hold">🔴 Hold / Recheck</option>
-                </select>
-              </div>
-              {reviewStatus !== 'Cleared' && (
-                <input value={reviewNote} onChange={e => setReviewNote(e.target.value)} placeholder="Short note for sitting" style={{ padding: '0.55rem', borderRadius: '6px', border: '1px solid #d6d3d1' }} />
-              )}
-              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.5rem', marginTop: '0.5rem' }}>
-                <button type="button" onClick={() => setShowExpenseModal(false)} style={{ padding: '0.5rem 1rem', borderRadius: '6px', border: '1px solid #d6d3d1', backgroundColor: '#fff' }}>Cancel</button>
-                <button type="submit" disabled={submitting} style={{ padding: '0.5rem 1.2rem', borderRadius: '6px', border: 'none', backgroundColor: '#c2410c', color: '#fff', fontWeight: 600 }}>{submitting ? 'Saving...' : 'Save'}</button>
-              </div>
             </form>
           </div>
         </div>
